@@ -1117,6 +1117,8 @@ const chips = mk('div'); chips.id = 'elchips';
 const upHead = mk('div'); upHead.id = 'uphead';
 $('#pmSteps').setAttribute('role', 'list');
 explain.innerHTML = '<div class="exhead"><button type="button" id="exPrev" aria-label="Previous step">' + CastleIcon.svg('chevLeft', 22) + '</button><div class="exid"></div><button type="button" id="exNext" aria-label="Next step">' + CastleIcon.svg('chevRight', 22) + '</button><button type="button" id="exBig" aria-label="Taller">' + CastleIcon.svg('expand', 20) + '</button><button type="button" id="exX" aria-label="Close">' + CastleIcon.svg('close', 22) + '</button></div><p class="extx"></p>';
+const exBack = mk('button', '', CastleIcon.svg('chevLeft', 20) + ' All tasks'); exBack.type = 'button'; exBack.id = 'exBack';
+explain.prepend(exBack);
 explain.append(chips, detail);
 flow.append(tools, $('#pmSteps'), explain, upHead);
 $('.pmcols').replaceWith(flow);
@@ -1210,6 +1212,9 @@ window.__planElementOpen = i => { if (!window.__editMode || openId !== null) ret
   exId.innerHTML = '<b>' + (i.tag ? i.tag + ' · ' : '') + (i.title || '') + '</b> <span style="font-weight:600;opacity:.7">· every step, and the diagram</span>';
   exTx.textContent = ''; chips.textContent = '';
   explain.classList.remove('peek'); explain.classList.add('open'); document.body.classList.add('exopen'); explain.scrollTop = 0; };
+const backToTasks = () => { const id = openId; planClose(); if (window.__clearSel3d) window.__clearSel3d(); if (window.__clearFocus) window.__clearFocus();
+  const li = id && $('#pmSteps > li[data-id="' + CSS.escape(id) + '"]'); if (li) li.scrollIntoView({ block: 'center' }); };
+exBack.onclick = backToTasks;
 $('#exX').onclick = () => { planClose(); if (window.__clearSel3d) window.__clearSel3d(); if (window.__clearFocus) window.__clearFocus(); }; $('#exPrev').onclick = () => pstep(-1); $('#exNext').onclick = () => pstep(1); $('#exBig').onclick = () => explain.classList.toggle('tall');
 let prevMP = document.body.classList.contains('mode-plan');
 new MutationObserver(() => { const mp = document.body.classList.contains('mode-plan'); if (!mp) planClose(); if (mp !== prevMP) { prevMP = mp; if (mp) { planClose(); if (window.__clearSel3d) window.__clearSel3d(); if (window.__clearFocus) window.__clearFocus(); } else lastId = null; } queue(); }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
@@ -4594,7 +4599,7 @@ details.stepnotes[open]>summary{border-bottom:1px solid var(--line)}
 <style id="flowFix">
 .overlay.collapsed>*:not(.ovhead){display:none!important}
 #snack{position:fixed;left:12px;right:12px;bottom:calc(104px + env(safe-area-inset-bottom,0px));z-index:9600;margin:0 auto;max-width:520px;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;background:#1f2429;color:#fff;font:600 .92rem/1.35 var(--font-body);box-shadow:0 6px 24px rgba(0,0,0,.3)}
-#snack[hidden]{display:none}#snack span{flex:1}#snack button{flex:none;min-height:40px;padding:0 16px;border:0;border-radius:10px;background:#fff;color:#111;font:700 .9rem var(--font-body)}
+#snack{pointer-events:none}#snack[hidden]{display:none}#snack span{flex:1}#snack button{pointer-events:auto;flex:none;min-height:40px;padding:0 16px;border:0;border-radius:10px;background:#fff;color:#111;font:700 .9rem var(--font-body)}
 html body #actbar #aGo.armed{background:#b45309!important;color:#fff!important}
 .pmbtn.armed{background:#b91c1c!important;color:#fff!important}
 button.chk{display:inline-flex;align-items:center;min-height:34px;margin-left:10px;padding:0 14px;border:1.5px solid var(--line);border-radius:99px;background:var(--panel);color:var(--muted);font:700 .82rem var(--font-body);letter-spacing:0;cursor:pointer;vertical-align:middle}
@@ -4614,6 +4619,13 @@ html body.mode-plan #pmSteps>li[data-id][data-id].now>.sid{grid-column:1/-1}
 #planChk{display:none}
 .mode-plan #planChk{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px;padding:0 4px;color:var(--muted);font:600 .9rem var(--font-body)}
 .mode-plan #pmSteps>li>input[type=checkbox],.mode-plan #pmTools>li>input[type=checkbox]{opacity:.35}
+#exBack{display:none}
+body.mode-plan.exopen #exBack{display:flex;align-items:center;gap:6px;order:-2;width:100%;min-height:48px;margin:0 0 10px;padding:0 14px;border:0;border-radius:12px;background:var(--accent);color:#fff;font:700 1rem var(--font-body);cursor:pointer}
+/* short window (phone on its side): the pinned bar would cover the whole menu, so it scrolls with it */
+@media(max-width:899px) and (max-height:520px){
+  html body:not(.mapwide):not(.mode-plan):not(.planning) .wrap #taskcol>#actbar{position:relative!important;border-top:0!important;box-shadow:none!important}
+  html body:not(.mapwide):not(.mode-plan):not(.planning) .wrap #taskcol{padding-bottom:16px!important}
+}
 </style>
 <style id="layerGroups">
 .lsep{height:1px;background:var(--line,rgba(255,255,255,.14));margin:6px 4px}
@@ -4714,7 +4726,7 @@ html body .wrap #taskcol{overscroll-behavior:contain;touch-action:pan-y;-webkit-
 @media(max-width:899px){
   html body .wrap{display:flex!important;flex-direction:column}
   html body .wrap .main{display:flex!important;flex-direction:column;flex:1 1 auto;min-height:0}
-  html{--st:240px;--st:max(240px,calc(var(--app-h,100vh)*.44))}   /* height of the 3D view = where the menu starts */
+  html{--st:240px;--st:max(min(240px,calc(var(--app-h,100vh)*.4)),calc(var(--app-h,100vh)*.44))}   /* height of the 3D view = where the menu starts */
   html body:not(.mapwide) .wrap .main #stage{position:relative;top:auto;flex:none;height:var(--st);min-height:0;z-index:20}
   /* the menu is a full-height layer ABOVE the 3D view: it starts under it, and scrolling slides it up over it, all the way to the top of the screen.
      The 3D view stays put behind it. Touches on the empty part above the menu pass through to the 3D view. */
@@ -4935,12 +4947,51 @@ if (document.readyState === 'complete') go(); else addEventListener('load', go);
   // real window height as a CSS variable: 100vh/100dvh differ between browsers (address bars, embedded frames), innerHeight does not
   const root = document.documentElement;
   const size = () => root.style.setProperty('--app-h', innerHeight + 'px');
-  size(); addEventListener('resize', size); addEventListener('orientationchange', () => setTimeout(size, 150));
+  size(); addEventListener('resize', size); addEventListener('pageshow', size); addEventListener('load', () => setTimeout(size, 300)); document.addEventListener('visibilitychange', size); addEventListener('orientationchange', () => setTimeout(size, 150));
   // if anything still manages to shift the page frame (older browsers without overflow:clip, focus jumps), put it straight back
   const frame = () => [document.scrollingElement, document.documentElement, document.body, matchMedia('(min-width: 900px)').matches ? null : document.querySelector('.wrap'), document.querySelector('.main')];
   const reset = () => { for (const e of frame()) if (e && (e.scrollTop || e.scrollLeft)) { e.scrollTop = 0; e.scrollLeft = 0; } };
   addEventListener('scroll', reset, true);
   if (window.visualViewport) visualViewport.addEventListener('scroll', reset);
+})();
+</script>
+<script id="menuDrag">
+// Phone: the menu is a scrolling layer over the 3D view. Some phone browsers give a finger on that layer to the 3D view behind it,
+// or do not scroll it at all. If the finger has moved and the menu has not, move the menu from here. Where the browser scrolls it, this does nothing.
+(() => {
+  const tc = document.getElementById('taskcol'); if (!tc) return;
+  const phone = matchMedia('(max-width: 899px)'), SLOP = 36;
+  let g = null, glide = 0;
+  const free = t => t.closest && t.closest('input[type=range],textarea,[contenteditable=true]');
+  // a scrolling box inside the menu (day strip, long text) keeps its own scroll
+  const inner = t => { for (let e = t; e && e !== tc; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return true; return false; };
+  addEventListener('touchstart', e => {
+    cancelAnimationFrame(glide); g = null;
+    if (!phone.matches || e.touches.length !== 1 || document.body.classList.contains('mapwide')) return;
+    const t = e.target, f = e.touches[0]; if (!tc.contains(t) || t === tc || free(t) || inner(t)) return;
+    g = { x: f.clientX, y: f.clientY, top: tc.scrollTop, set: null, ly: f.clientY, lt: e.timeStamp, v: 0 };
+  }, { capture: true, passive: true });
+  addEventListener('touchmove', e => {
+    if (!g) return; if (e.touches.length !== 1) { g = null; return; }
+    const f = e.touches[0], dx = f.clientX - g.x, dy = f.clientY - g.y;
+    if (g.set === null) {
+      if (tc.scrollTop !== g.top) { g = null; return; }   // the browser is scrolling it
+      if (Math.abs(dx) > SLOP && Math.abs(dx) > Math.abs(dy)) { g = null; return; }
+      if (Math.abs(dy) < SLOP) return;
+      g.y = f.clientY; g.ly = f.clientY; g.lt = e.timeStamp; g.set = g.top; return;
+    }
+    if (Math.abs(tc.scrollTop - g.set) > 2) { g = null; return; }   // the browser took over after all
+    const dt = Math.max(1, e.timeStamp - g.lt); g.v = .6 * (g.ly - f.clientY) / dt + .4 * g.v; g.ly = f.clientY; g.lt = e.timeStamp;
+    tc.scrollTop = g.top - (f.clientY - g.y); g.set = tc.scrollTop;
+  }, { capture: true, passive: true });
+  const end = e => {
+    const k = g; g = null; if (!k || k.set === null || e.type === 'touchcancel' || e.timeStamp - k.lt > 80) return;
+    let v = k.v, last = performance.now(), at = k.set;
+    const step = now => { if (Math.abs(tc.scrollTop - at) > 2) return; const dt = Math.min(40, now - last); last = now; at += v * dt; v *= Math.pow(.996, dt); tc.scrollTop = at;
+      if (Math.abs(v) > .03 && at > 0 && at < tc.scrollHeight - tc.clientHeight) glide = requestAnimationFrame(step); };
+    glide = requestAnimationFrame(step);
+  };
+  addEventListener('touchend', end, { capture: true, passive: true }); addEventListener('touchcancel', end, { capture: true, passive: true });
 })();
 </script><style id="fixCss">
 @media (min-width:900px){ #wideDay{display:flex!important} .main:not(.wide) #stage{padding-bottom:0} }
