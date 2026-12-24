@@ -1,6 +1,6 @@
 // Offline copy of the Castle Road page. Page = network first (3 s), then the saved copy, so a new version shows up on the next open.
 // Ticks/notes/photos are queued by the page and sent to Drive when signal returns (the worker never touches those calls).
-const V = 'castle-v3', OK = ['nachostax.github.io', 'cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
+const V = 'castle-v4', OK = ['nachostax.github.io', 'cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 const PRE = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png',
   'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js',
   'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js',
