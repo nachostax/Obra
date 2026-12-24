@@ -1191,6 +1191,7 @@ $('#aBack').onclick = () => document.body.classList.contains('mode-plan') ? pste
 // ---- plan mode: tap a card = open its full explanation + light up its part of the model
 let openId = null; const exTx = $('.extx', explain), exId = $('.exid', explain);
 function planClose() { openId = null; explain.classList.remove('open', 'tall', 'peek'); if (document.body.classList.contains('exopen')) document.body.classList.remove('exopen'); $$('#pmSteps > li.esel').forEach(l => l.classList.remove('esel')); }
+const menuTop = () => { const m = document.querySelector('.main'), t = $('#taskcol'); if (m) m.scrollTop = 0; if (t) t.scrollTop = 0; };
 function planOpen(id) {
   const li = $('#pmSteps > li[data-id="' + CSS.escape(id) + '"]'); if (!li) return;
   const parts = window.__focusStep ? window.__focusStep(id) : [];
@@ -1202,7 +1203,7 @@ function planOpen(id) {
   exId.innerHTML = '<b>Step ' + id + '</b>' + (li.querySelector('.crit') ? ' <span style="color:var(--crit);font:700 .75rem var(--font-body)">Critical</span>' : '');
   exTx.textContent = window.__stepText ? window.__stepText(id) : '';
   explain.classList.remove('peek'); explain.classList.add('open'); document.body.classList.add('exopen'); explain.scrollTop = 0;
-  $('button', chips).click(); scrollTo({ top: 0, behavior: 'smooth' });
+  $('button', chips).click(); menuTop();
 }
 function markCur(id) { $$('#detail .jtl li').forEach(l => l.classList.toggle('cur', !!l.querySelector('button[data-jump="' + id + '"]'))); }
 function pstep(dir) { const L = lis(), i = L.findIndex(l => l.dataset.id === openId), j = Math.max(0, Math.min(L.length - 1, (i < 0 ? (dir > 0 ? -1 : L.length) : i) + dir)); if (L[j]) { planOpen(L[j].dataset.id); L[j].scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }
@@ -1211,7 +1212,7 @@ window.__planOpen = planOpen; window.__planClose = planClose;
 window.__planElementOpen = i => { if (!window.__editMode || openId !== null) return;
   exId.innerHTML = '<b>' + (i.tag ? i.tag + ' · ' : '') + (i.title || '') + '</b> <span style="font-weight:600;opacity:.7">· every step, and the diagram</span>';
   exTx.textContent = ''; chips.textContent = '';
-  explain.classList.remove('peek'); explain.classList.add('open'); document.body.classList.add('exopen'); explain.scrollTop = 0; };
+  explain.classList.remove('peek'); explain.classList.add('open'); document.body.classList.add('exopen'); explain.scrollTop = 0; menuTop(); };
 const backToTasks = () => { const id = openId; planClose(); if (window.__clearSel3d) window.__clearSel3d(); if (window.__clearFocus) window.__clearFocus();
   const li = id && $('#pmSteps > li[data-id="' + CSS.escape(id) + '"]'); if (li) li.scrollIntoView({ block: 'center' }); };
 exBack.onclick = backToTasks;
@@ -3099,7 +3100,7 @@ function connectChecks(db) {
 }
 function checkUI(st, sid) {   // Plan mode: one small button. Work mode: a quiet green mark, only when it is checked
   const ok = isChecked(st.id), old = checkOld(st.id);
-  if (!window.__editMode) { if (ok) { const m = el('span', 'chkmark', '✓'); m.title = 'You checked this step' + (old ? '; its text has changed since' : ''); m.setAttribute('role', 'img'); m.setAttribute('aria-label', m.title); sid.append(m); } return; }
+  if (!window.__editMode) { if (ok) { const m = el('span', 'chkmark', '✓ Approved'); m.title = 'Approved: you checked this step in Plan view' + (old ? '; its text has changed since' : ''); m.setAttribute('role', 'img'); m.setAttribute('aria-label', m.title); sid.append(m); } return; }
   const b = el('button', 'chk' + (ok ? ' on' : ''), ok ? '✓ Checked' : 'Check'); b.type = 'button'; b.setAttribute('aria-pressed', String(ok));
   b.setAttribute('aria-label', 'Step ' + st.id + (ok ? ' is checked. Tap to undo' : ': mark as checked'));
   b.addEventListener('click', ev => { ev.stopPropagation(); setChecks([st.id], old ? true : !ok); });
@@ -4076,7 +4077,9 @@ window.__dbg = { camera, controls, items, EV, NOTES, openEv, closeEv, buildPdf, 
 { let lastAct = performance.now(), lastR = 0;
   let dirty = true, lastLab = 0;
   const bump = () => { lastAct = performance.now(); dirty = true; window.__labDirty = true; };
-  ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'keyup', 'touchstart', 'touchmove', 'touchend', 'click', 'input', 'change', 'scroll', 'resize', 'focus', 'castle-pen', 'blobcache', 'orientationchange'].forEach(e => addEventListener(e, bump, { passive: true, capture: true }));
+  // moving a finger over the menu does not change the 3D view: leave the phone free to scroll
+  const onMenu = ev => /^(pointer|touch|scroll|wheel)/.test(ev.type) && ev.target.closest && !ev.target.closest('#stage');
+  ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'keyup', 'touchstart', 'touchmove', 'touchend', 'click', 'input', 'change', 'scroll', 'resize', 'focus', 'castle-pen', 'blobcache', 'orientationchange'].forEach(e => addEventListener(e, ev => { if (onMenu(ev)) return; bump(); }, { passive: true, capture: true }));
   controls.addEventListener('change', bump);
   // page changes (ticks, step cards, panels) only ask for ONE redraw; they no longer keep the 3D view at full speed
   try { new MutationObserver(ms => { for (const m of ms) { const t = m.target.nodeType === 1 ? m.target : m.target.parentElement; if (!t || !t.closest('#syncdot, #stage')) { dirty = true; window.__labDirty = true; return; } } }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden'] }); } catch (e) {}
@@ -4605,7 +4608,7 @@ html body #actbar #aGo.armed{background:#b45309!important;color:#fff!important}
 button.chk{display:inline-flex;align-items:center;min-height:34px;margin-left:10px;padding:0 14px;border:1.5px solid var(--line);border-radius:99px;background:var(--panel);color:var(--muted);font:700 .82rem var(--font-body);letter-spacing:0;cursor:pointer;vertical-align:middle}
 button.chk.on{background:#15803d!important;border-color:#15803d!important;color:#fff!important}
 .chkold{margin-left:8px;color:#b45309;font:600 .75rem var(--font-body);letter-spacing:0}
-.chkmark{display:inline-grid;place-items:center;width:18px;height:18px;margin-left:8px;border-radius:50%;background:#15803d;color:#fff;font:700 11px/1 var(--font-body);vertical-align:middle}
+.chkmark{display:inline-flex;align-items:center;margin-left:8px;padding:4px 11px;border-radius:99px;background:#15803d;color:#fff;font:700 .78rem/1.2 var(--font-body);letter-spacing:0;white-space:nowrap;vertical-align:middle}
 .dstrip button{position:relative}.dstrip button.chkd::after{content:"";position:absolute;left:50%;bottom:4px;width:7px;height:7px;margin-left:-3.5px;border-radius:50%;background:#15803d}
 .banner.movechk{max-height:none!important;border-color:#15803d!important;background:color-mix(in srgb,#15803d 9%,var(--panel))!important}
 .movechk .mvrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
@@ -4618,7 +4621,13 @@ html body.mode-plan #pmSteps>li[data-id][data-id].now>.sid{grid-column:1/-1}
 #matbar.solo:not([hidden]){display:block!important}
 #planChk{display:none}
 .mode-plan #planChk{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px;padding:0 4px;color:var(--muted);font:600 .9rem var(--font-body)}
-.mode-plan #pmSteps>li>input[type=checkbox],.mode-plan #pmTools>li>input[type=checkbox]{opacity:.35}
+/* Plan mode has one mark per step, "seen and agreed", at the top right; the "done" circle is for Work mode */
+html body.mode-plan #pmSteps>li[data-id]>input[type=checkbox],html body.mode-plan #pmTools>li>input[type=checkbox]{display:none!important}
+.mode-plan .sid button.chk{margin-left:auto;order:9}
+/* the round dot means "done on site" (set in Work mode): shown only once it is done, and in words */
+html body.mode-plan .sid .onsite.todo{display:none!important}
+html body.mode-plan .sid .onsite:not(.todo)::after{content:"Done";position:static;width:auto;height:auto;border:0;transform:none;font:700 .72rem var(--font-body);letter-spacing:0;color:#fff}
+html body.mode-plan .sid .onsite:not(.todo){display:inline-flex!important;align-items:center;width:auto;height:auto;padding:3px 9px!important;border-radius:99px;background:var(--ok)!important}
 #exBack{display:none}
 body.mode-plan.exopen #exBack{display:flex;align-items:center;gap:6px;order:-2;width:100%;min-height:48px;margin:0 0 10px;padding:0 14px;border:0;border-radius:12px;background:var(--accent);color:#fff;font:700 1rem var(--font-body);cursor:pointer}
 /* short window (phone on its side): the pinned bar would cover the whole menu, so it scrolls with it */
@@ -4722,24 +4731,20 @@ html,html body{margin:0;padding:0;height:100%;overflow:hidden;overflow:clip;over
 html body{position:fixed;top:0;right:0;bottom:0;left:0;width:100%;height:100vh;height:var(--app-h,100dvh)}
 html body .wrap{margin:0;padding:0!important;max-width:none;height:100vh;height:var(--app-h,100dvh);overflow:hidden;overflow:clip}
 html body .wrap .main{overflow:hidden;overflow:clip}
-html body .wrap #taskcol{overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+@media(min-width:900px){html body .wrap #taskcol{overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch}}
 @media(max-width:899px){
   html body .wrap{display:flex!important;flex-direction:column}
   html body .wrap .main{display:flex!important;flex-direction:column;flex:1 1 auto;min-height:0}
   html{--st:240px;--st:max(min(240px,calc(var(--app-h,100vh)*.4)),calc(var(--app-h,100vh)*.44))}   /* height of the 3D view = where the menu starts */
   html body:not(.mapwide) .wrap .main #stage{position:relative;top:auto;flex:none;height:var(--st);min-height:0;z-index:20}
-  /* the menu is a full-height layer ABOVE the 3D view: it starts under it, and scrolling slides it up over it, all the way to the top of the screen.
-     The 3D view stays put behind it. Touches on the empty part above the menu pass through to the 3D view. */
-  html body .wrap .main{position:relative}
-  html body .wrap #taskcol{position:absolute;top:0;right:0;bottom:0;left:0;z-index:30;margin:0 auto;min-height:0!important;overflow-y:auto;box-sizing:border-box;
-    padding-top:calc(var(--st) + 12px)!important;pointer-events:none;
-    background:
-      radial-gradient(circle at 100% 100%,transparent 21px,var(--bg) 22px) 0 var(--st)/22px 22px no-repeat local,
-      radial-gradient(circle at 0 100%,transparent 21px,var(--bg) 22px) 100% var(--st)/22px 22px no-repeat local,
-      linear-gradient(var(--bg),var(--bg)) 22px var(--st)/calc(100% - 44px) 22px no-repeat local,
-      linear-gradient(var(--bg),var(--bg)) 0 calc(var(--st) + 22px)/100% 100% no-repeat local}
-  html body .wrap #taskcol>*{pointer-events:auto;position:relative}
-  html body .wrap #taskcol>*::after{content:"";position:absolute;left:0;right:0;top:100%;height:16px;pointer-events:auto}   /* the gaps between cards belong to the menu too */
+  /* .main is the one scrolling box on a phone: the 3D view sticks to its top and the menu slides up over it, all the way to the top of the screen.
+     (The menu used to be its own see-through layer with pointer-events:none, and some phones would not scroll that.) */
+  html body .wrap .main{position:relative;display:block!important;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  html body .wrap .main::-webkit-scrollbar{display:none}
+  html body:not(.mapwide) .wrap .main #stage{position:sticky!important;top:0!important}
+  html body .wrap #taskcol{position:relative;z-index:30;margin:0 auto;min-height:calc(var(--app-h,100vh) - var(--st))!important;box-sizing:border-box;padding-top:12px!important;background:var(--bg);border-radius:22px 22px 0 0}
+  html body .wrap #taskcol>*{position:relative}
+  html body.mapwide .wrap .main{overflow:hidden}
   html body.editing #taskcol{padding-bottom:300px}
   /* menu lowered = tucked away: the 3D view owns the whole screen and nothing scrolls */
   html body.mapwide .wrap #taskcol{display:none!important}
@@ -4949,49 +4954,10 @@ if (document.readyState === 'complete') go(); else addEventListener('load', go);
   const size = () => root.style.setProperty('--app-h', innerHeight + 'px');
   size(); addEventListener('resize', size); addEventListener('pageshow', size); addEventListener('load', () => setTimeout(size, 300)); document.addEventListener('visibilitychange', size); addEventListener('orientationchange', () => setTimeout(size, 150));
   // if anything still manages to shift the page frame (older browsers without overflow:clip, focus jumps), put it straight back
-  const frame = () => [document.scrollingElement, document.documentElement, document.body, matchMedia('(min-width: 900px)').matches ? null : document.querySelector('.wrap'), document.querySelector('.main')];
+  const frame = () => [document.scrollingElement, document.documentElement, document.body, matchMedia('(min-width: 900px)').matches ? null : document.querySelector('.wrap'), matchMedia('(min-width: 900px)').matches ? document.querySelector('.main') : null];
   const reset = () => { for (const e of frame()) if (e && (e.scrollTop || e.scrollLeft)) { e.scrollTop = 0; e.scrollLeft = 0; } };
   addEventListener('scroll', reset, true);
   if (window.visualViewport) visualViewport.addEventListener('scroll', reset);
-})();
-</script>
-<script id="menuDrag">
-// Phone: the menu is a scrolling layer over the 3D view. Some phone browsers give a finger on that layer to the 3D view behind it,
-// or do not scroll it at all. If the finger has moved and the menu has not, move the menu from here. Where the browser scrolls it, this does nothing.
-(() => {
-  const tc = document.getElementById('taskcol'); if (!tc) return;
-  const phone = matchMedia('(max-width: 899px)'), SLOP = 36;
-  let g = null, glide = 0;
-  const free = t => t.closest && t.closest('input[type=range],textarea,[contenteditable=true]');
-  // a scrolling box inside the menu (day strip, long text) keeps its own scroll
-  const inner = t => { for (let e = t; e && e !== tc; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return true; return false; };
-  addEventListener('touchstart', e => {
-    cancelAnimationFrame(glide); g = null;
-    if (!phone.matches || e.touches.length !== 1 || document.body.classList.contains('mapwide')) return;
-    const t = e.target, f = e.touches[0]; if (!tc.contains(t) || t === tc || free(t) || inner(t)) return;
-    g = { x: f.clientX, y: f.clientY, top: tc.scrollTop, set: null, ly: f.clientY, lt: e.timeStamp, v: 0 };
-  }, { capture: true, passive: true });
-  addEventListener('touchmove', e => {
-    if (!g) return; if (e.touches.length !== 1) { g = null; return; }
-    const f = e.touches[0], dx = f.clientX - g.x, dy = f.clientY - g.y;
-    if (g.set === null) {
-      if (tc.scrollTop !== g.top) { g = null; return; }   // the browser is scrolling it
-      if (Math.abs(dx) > SLOP && Math.abs(dx) > Math.abs(dy)) { g = null; return; }
-      if (Math.abs(dy) < SLOP) return;
-      g.y = f.clientY; g.ly = f.clientY; g.lt = e.timeStamp; g.set = g.top; return;
-    }
-    if (Math.abs(tc.scrollTop - g.set) > 2) { g = null; return; }   // the browser took over after all
-    const dt = Math.max(1, e.timeStamp - g.lt); g.v = .6 * (g.ly - f.clientY) / dt + .4 * g.v; g.ly = f.clientY; g.lt = e.timeStamp;
-    tc.scrollTop = g.top - (f.clientY - g.y); g.set = tc.scrollTop;
-  }, { capture: true, passive: true });
-  const end = e => {
-    const k = g; g = null; if (!k || k.set === null || e.type === 'touchcancel' || e.timeStamp - k.lt > 80) return;
-    let v = k.v, last = performance.now(), at = k.set;
-    const step = now => { if (Math.abs(tc.scrollTop - at) > 2) return; const dt = Math.min(40, now - last); last = now; at += v * dt; v *= Math.pow(.996, dt); tc.scrollTop = at;
-      if (Math.abs(v) > .03 && at > 0 && at < tc.scrollHeight - tc.clientHeight) glide = requestAnimationFrame(step); };
-    glide = requestAnimationFrame(step);
-  };
-  addEventListener('touchend', end, { capture: true, passive: true }); addEventListener('touchcancel', end, { capture: true, passive: true });
 })();
 </script><style id="fixCss">
 @media (min-width:900px){ #wideDay{display:flex!important} .main:not(.wide) #stage{padding-bottom:0} }
