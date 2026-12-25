@@ -1832,8 +1832,9 @@ function wiringPhone(spec) {
   const title = wrapText(code(spec.device), (Wd - 8) * 13 / 15, true), top = title.length * 18 + 26;
   let s = '', body = '';
   const lay = side => { let y = top + 8; const rows = [], x = side === 'L' ? 0 : xR - 2;
-    spec.cables.filter(c => wireOut(c) === (side === 'R')).forEach(c => {
-      const nm = wrapText(code(c.name), side === 'L' ? col + 4 : Wd - xR + 2, true); body += lines(nm, x, y + 12, 'wn'); y += nm.length * LH;
+    spec.cables.filter(c => wireOut(c) === (side === 'R')).forEach((c, n) => {
+      if (n) { body += `<line x1="${side === 'L' ? 0 : xR + 1}" x2="${side === 'L' ? xL - 3 : Wd}" y1="${y - 3}" y2="${y - 3}" class="wsep"/>`; y += 8; }
+      const nm = wrapText(code(c.name), side === 'L' ? col + 4 : Wd - xR + 2, true); body += lines(nm, x, y + 12, 'wcab'); y += nm.length * LH;
       if (c.status === 'new' || c.status === 'existing') { body += `<text x="${x}" y="${y + 11}" class="${c.status === 'new' ? 'wnew' : 'wold'}">${c.status === 'new' ? 'NEW' : 'existing'}</text>`; y += LH; }
       y += 4; c.cores.forEach(k => { const t = wrapText(code(k[2] || CORE[k[0]][2]), col - 8), h = t.length * LH; rows.push({ k, side, t, y: y + h / 2 }); y += h + 6; }); y += 14; });
     return { rows, h: y }; };
@@ -1870,6 +1871,8 @@ function wiring(spec) {
   let s = `<svg viewBox="0 0 ${Wd} ${H}" width="100%" role="img" aria-label="${esc(spec.device)}">`;
   s += `<rect x="${bx - 6}" y="20" width="${bw + 12}" height="${H - 22}" rx="7" class="fit"/><text x="${bx + bw / 2}" y="14" text-anchor="middle" class="dv">${esc(spec.device)}</text>`;
   s += `<text x="2" y="14" class="hd">IN →</text><text x="${Wd - 2}" y="14" text-anchor="end" class="hd">→ OUT</text>`;
+  // a thin line between one cable and the next, at each side
+  for (const [sd, a, b] of [['L', 2, xL - 6], ['R', xR + 6, Wd - 2]]) spec.cables.filter(c => c._s === sd).slice(1).forEach(c => { s += `<line x1="${a}" x2="${b}" y1="${c._y - 5}" y2="${c._y - 5}" class="wsep"/>`; });
   spec.cables.forEach(c => {
     const tag = c.status === 'new' ? '<tspan class="nw"> NEW</tspan>' : c.status === 'existing' ? '<tspan class="ex"> existing</tspan>' : '';
     s += c._s === 'L' ? `<text x="2" y="${c._y + 8}" class="cn">${esc(c.name)}${tag}</text>` : `<text x="${xR - 4}" y="${c._y + 8}" class="cn">${esc(c.name)}${tag}</text>`;
@@ -4676,8 +4679,11 @@ body.mode-plan.exopen #exBack{display:flex;align-items:center;gap:6px;order:-2;w
 }
 html body svg.wph{display:block;width:calc(100% + 20px)!important;max-width:480px!important;height:auto;margin:6px -10px 14px!important}
 .wph text{font:600 13px var(--font-body);fill:var(--fg);letter-spacing:0}
-.wph .wt{font-size:15px;font-weight:700}.wph .wn{font-weight:700}
-.wph .wh{font-weight:700;fill:var(--muted)}.wph .wold{font-weight:500;fill:var(--muted)}.wph .wnew{font-weight:700;fill:var(--accent)}
+.wph .wt{font-size:15px;font-weight:700}.wph .wn{font-weight:700}.wph .wcab{font-weight:700;fill:#8a1c9c}
+.wph .wh{font-weight:700;fill:var(--muted)}/* cable titles are purple because no wire is; the wire names stay dark */
+.wsep{stroke:#8a1c9c;stroke-opacity:.45;stroke-width:1.2}
+.wph .wold,.wph .wnew{font-size:12px;font-weight:600;fill:#8a1c9c}.wph .wl{font-weight:500}
+#detail svg:not(.wph) .cn,#detail svg:not(.wph) .cn .nw,#detail svg:not(.wph) .cn .ex,#termBody svg:not(.wph) .cn,#termBody svg:not(.wph) .cn .nw,#termBody svg:not(.wph) .cn .ex{fill:#8a1c9c}
 .wph .wterm{fill:color-mix(in srgb,var(--accent) 9%,var(--panel));stroke:color-mix(in srgb,var(--accent) 45%,var(--line))}
 .wph .wcore{fill:none;stroke-width:3;stroke-linejoin:round}.wph .wdash{stroke-dasharray:6 6}
 .wph .whalo{fill:none;stroke:var(--panel);stroke-width:5.4}
