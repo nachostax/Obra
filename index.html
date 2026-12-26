@@ -4,10 +4,17 @@
 <meta charset="utf-8">
 <script id="driveShim">
 /* 7 Castle Road storage. Every change is saved on this phone first (IndexedDB), then sent to Drive until it lands.
-   One status dot (top right): BLUE = live from Drive and everything sent, YELLOW = syncing / changes waiting, RED = not live, showing the copy on this phone. */
+   One status dot (top right): BLUE = live from Drive and everything sent, YELLOW = syncing / changes waiting, RED = not live, showing the copy on this phone.
+   A device that is not connected works exactly like one with no signal: everything (photos too) waits in the queue and goes up once it is connected.
+   Connecting never replaces what is on the device: both sides are put together and the newest tap wins. */
 (function () {
   const GAS = !!(window.google && google.script && google.script.run);
   let cfg = null; try { cfg = JSON.parse(localStorage.getItem('castle-sync') || 'null'); } catch (e) {}
+  const conn = window.__castleConn = {   // the script address and the key, typed once per device
+    ok: c => !!(c && /^https:\/\/script\.google\.com\/(?:a\/macros\/[\w.\-]+|macros)\/s\/[\w\-]+\/exec$/.test(c.url || '') && /^\S{4,200}$/.test(c.key || '')),
+    save: c => { try { localStorage.setItem('castle-sync', JSON.stringify(c)); ['castle-sync-pushed', 'castle-sync-off'].forEach(k => localStorage.removeItem(k)); return localStorage.getItem('castle-sync') !== null; } catch (e) { return false; } },
+    off: () => { try { localStorage.removeItem('castle-sync'); localStorage.setItem('castle-sync-off', '1'); } catch (e) {} }
+  };
   const CONNECTED = GAS || !!(cfg && cfg.url && cfg.key);
   const S = { ok: 0, err: '', busy: false }; let qn = 0;
   const DEV = (() => { let d = ''; try { d = localStorage.getItem('castle-dev') || ''; } catch (e) {}
@@ -18,7 +25,7 @@
   let dot, lab, det, detOpen = false;
   const hhmm = (t, s) => t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: s ? '2-digit' : undefined }) : 'never';
   function state() {
-    if (!CONNECTED) return ['red', 'Not connected', 'Not connected to Drive: ticks stay on this phone only. Open Settings at the bottom.'];
+    if (!CONNECTED) return ['red', 'Not connected', 'This device is not connected, so it does not share with your other devices. Everything you do is saved here' + (qn ? ' (' + qn + ' waiting)' : '') + ' and goes up when you connect it.'];
     const last = S.ok ? 'last live ' + hhmm(S.ok) : 'not live yet', w = qn ? ' · ' + qn + ' waiting' : '';
     if (navigator.onLine === false) return ['red', 'Cache · ' + last + w, 'No signal. Showing what this phone last saw. Your changes are saved here and go up when signal returns.'];
     if (S.busy) return ['yellow', 'Syncing' + (qn ? ' · ' + qn : ''), 'Talking to Drive now.'];
@@ -26,7 +33,7 @@
     if (!S.ok) return ['yellow', 'Connecting…', 'Connecting to Drive.'];
     if (qn) return ['yellow', qn + ' waiting', S.photo ? S.photo + '. Everything else is up to date.' : qn + ' change(s) saved on this phone, sending next.'];
     if (Date.now() - S.ok > 45000) return ['red', 'Cache · ' + last, 'No answer from Drive for a while.'];
-    return ['blue', 'Live ' + hhmm(S.ok), 'Live from Drive and everything you changed has been sent.'];
+    return ['blue', 'Live ' + hhmm(S.ok), 'Live from Drive and everything you changed has been sent.' + (S.clock ? ' The clock of this device is ' + S.clock + ' min off: set it to automatic.' : '')];
   }
   function render() {
     if (!dot) { if (!document.body) return; dot = document.createElement('div');
@@ -41,20 +48,20 @@
     det.style.display = detOpen ? 'block' : 'none';
     if (detOpen) { let cnt = ''; try { const [a, b] = window.__castleCount(); cnt = '<div>Done on this phone: <b>' + a + ' of ' + b + '</b> (the Checklist tab shows the same number when live)</div>'; } catch (e) {}
       det.innerHTML = '<div>' + d + '</div>' + cnt + '<div>Last live: ' + hhmm(S.ok, 1) + ' · waiting: ' + qn + ' · ' + DEV + '</div>';
-      if (CONNECTED) { const b = document.createElement('button'); b.textContent = 'Sync now'; b.style.cssText = 'margin-top:6px;padding:6px 12px;border-radius:8px;border:0;font:600 12px system-ui;background:#fff;color:#111'; b.onclick = () => cycle(true); det.append(b); } }
+      if (CONNECTED) { const b = document.createElement('button'); b.textContent = 'Sync now'; b.style.cssText = 'margin-top:6px;padding:6px 12px;border-radius:8px;border:0;font:600 12px system-ui;background:#fff;color:#111'; b.onclick = () => cycle(true); det.append(b); }
+      else { const b = document.createElement('button'); b.textContent = 'Connect this device'; b.style.cssText = 'margin-top:6px;padding:10px 14px;border-radius:8px;border:0;font:600 13px system-ui;background:#fff;color:#111'; b.onclick = () => { detOpen = false; render(); if (window.__castleConnect) window.__castleConnect(); }; det.append(b); } }
   }
   document.addEventListener('DOMContentLoaded', render); setInterval(render, 3000); addEventListener('offline', render);
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {}); } catch (e) {}   // ask the phone not to clear this app's data, connected or not
-  if (!CONNECTED) { window.__castleSync = ''; return; }
   // ---------- talking to Drive (every call has a time limit: a weak signal can never freeze the queue) ----------
   const TO = fn => fn === 'assetPut' || fn === 'savePdf' || fn === 'assetBytes' ? 180000 : 45000;
   const run = GAS
     ? (fn, ...a) => Promise.race([new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...a)), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), TO(fn)))])
-    : (fn, ...a) => { const ac = new AbortController(), t = setTimeout(() => ac.abort(), TO(fn));
+    : (fn, ...a) => { if (!CONNECTED) return Promise.reject(new Error('not connected')); const ac = new AbortController(), t = setTimeout(() => ac.abort(), TO(fn));
         return fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ k: cfg.key, fn, a }), signal: ac.signal })
           .then(r => r.json()).then(j => { if (!j.ok) { const e = new Error(j.error || j.code); e.code = j.code; e.answered = true; throw e; } return j.r; })
           .catch(e => { throw e && e.name === 'AbortError' ? new Error('timeout') : e; }).finally(() => clearTimeout(t)); };
-  window.__castleSync = GAS ? 'gas' : 'key';
+  window.__castleSync = GAS ? 'gas' : CONNECTED ? 'key' : '';
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   // ---------- device queue ----------
   let idb; const ready = new Promise((res, rej) => { const r = indexedDB.open('castle-gas', 1); r.onupgradeneeded = () => { r.result.createObjectStore('q', { keyPath: 'k' }); r.result.createObjectStore('kv'); }; r.onsuccess = () => { idb = r.result; res(); }; r.onerror = () => rej(r.error); });
@@ -66,11 +73,24 @@
   const kvGet = k => tx('kv', 'readonly', s => s.get(k));
   const kvSet = (k, v) => tx('kv', 'readwrite', s => s.put(v, k));
   const kvDel = k => tx('kv', 'readwrite', s => s.delete(k));
+  window.__castleKV = { get: kvGet, set: kvSet, del: kvDel };
+  // Second copy of the address and key: iPhones sometimes clear the small storage and keep this one. It comes back by itself, unless you disconnected on purpose.
+  ready.then(async () => { if (GAS) return;
+    if (CONNECTED) return kvSet('conn', cfg);
+    if (localStorage.getItem('castle-sync-off')) return kvDel('conn');
+    const c = await kvGet('conn'); if (conn.ok(c) && !localStorage.getItem('castle-sync') && conn.save(c)) location.reload(); }).catch(() => {});
   // ---------- data ----------
   const store = {}, subs = {}, pend = new Map(); let since = 0;
   const ensure = c => (store[c] = store[c] || {});
   const clone = x => JSON.parse(JSON.stringify(x));
-  const tag = (c, d) => (c === 'ticks' || c === 'planedits' || c === 'checks') && d && typeof d === 'object' && !d.by ? Object.assign({}, d, { by: DEV }) : d;
+  const tag = (c, d) => (c === 'ticks' || c === 'planedits' || c === 'checks' || c === 'notes') && d && typeof d === 'object' && !d.by ? Object.assign({}, d, { by: DEV }) : d;
+  // A device with a slow clock: what you do now is always later than what this device already shows
+  const TIMED = { ticks: 1, checks: 1, notes: 1, planedits: 1, choices: 1 };
+  const later = (c, id, d) => { const o = ensure(c)[id]; if (TIMED[c] && d && d.at && o && o.at && String(d.at) <= String(o.at) && JSON.stringify(d) !== JSON.stringify(o)) d = Object.assign({}, d, { at: new Date(Date.parse(o.at) + 1).toISOString() }); return d; };
+  // Notes written on two devices without seeing each other: both texts and all the measurements are kept
+  const base = new Map();   // note waiting here -> time of the version it was written on top of
+  const joinNotes = (mine, theirs) => { const [N, O] = String(mine.at || '') > String(theirs.at || '') ? [mine, theirs] : [theirs, mine], a = String(N.text || '').trim(), b = String(O.text || '').trim(), id = m => m.k || m.l;
+    return Object.assign({}, N, { text: !b || a.includes(b) ? a : b.includes(a) ? b : a + '\n(Also written on another device:) ' + b, meas: (N.meas || []).concat((O.meas || []).filter(m => !(N.meas || []).some(x => id(x) === id(m)))) }); };
   const ch = (type, id, data) => ({ type, doc: { id, data: () => data } });
   const emit = (c, changes) => { if (changes.length) (subs[c] || []).forEach(f => { try { f({ docChanges: () => changes }); } catch (e) { console.error(e); } }); };
   let saveT = null; const saveCache = () => { clearTimeout(saveT); saveT = setTimeout(() => kvSet('db', { store }).catch(() => {}), 300); };
@@ -79,7 +99,7 @@
   const boot = (async () => {
     const q = await qAll(); qn = q.length;
     const cache = await kvGet('db').catch(() => null); if (cache && cache.store) Object.keys(cache.store).forEach(c => { store[c] = cache.store[c]; });
-    for (const it of q) if (it.c) { pend.set(it.c + '|' + it.id, it.k); if (it.op === 'set') ensure(it.c)[it.id] = JSON.parse(it.json); else if (it.op === 'del') delete ensure(it.c)[it.id]; }
+    for (const it of q) if (it.c) { pend.set(it.c + '|' + it.id, it.k); if (it.b !== undefined && !base.has(it.id)) base.set(it.id, it.b); if (it.op === 'set') ensure(it.c)[it.id] = JSON.parse(it.json); else if (it.op === 'del') delete ensure(it.c)[it.id]; }
     q.forEach(it => { if (it.op === 'asset' && !local[it.id]) { try { local[it.id] = { b64: it.b64, url: mkUrl(it.b64, it.mime) }; } catch (e) {} } });
     // photos kept on this phone for offline: thumbnails of everything seen, and the full photos taken here (last 40)
     const tc = await kvGet('thumbs').catch(() => null); if (tc) Object.keys(tc).forEach(id => { if (!thumbs[id] && tc[id].src) { thumbs[id] = tc[id].src; links[id] = tc[id].link || ''; } });
@@ -93,11 +113,17 @@
   let firstDone; const firstPull = new Promise(r => { firstDone = r; });
   const first = () => boot.then(() => Promise.race([firstPull, new Promise(r => setTimeout(r, 3500))]));
   const enqueue = it => { it.k = uid(); it.t = Date.now(); if (it.c) pend.set(it.c + '|' + it.id, it.k); qn++; return qPut(it).then(() => { render(); setTimeout(() => cycle(), 30); }, e => { qn--; if (it.c) pend.delete(it.c + '|' + it.id); throw e; }); };
-  const sent = async x => { await qDel(x.k); qn = Math.max(0, qn - 1); if (x.c && pend.get(x.c + '|' + x.id) === x.k) pend.delete(x.c + '|' + x.id); };
+  const sent = async x => { await qDel(x.k); qn = Math.max(0, qn - 1); if (x.c && pend.get(x.c + '|' + x.id) === x.k) { pend.delete(x.c + '|' + x.id); if (x.c === 'notes') base.delete(x.id); } };
+  const newer = new Map();   // record -> time of a later tap found in Drive: the older one waiting here is not sent
   async function pump() {
     const list = await qAll(); qn = list.length;
-    const data = list.filter(x => x.op === 'set' || x.op === 'del'), rest = list.filter(x => x.op !== 'set' && x.op !== 'del');
+    const rest = list.filter(x => x.op !== 'set' && x.op !== 'del'), last = new Map(), old = [];
+    for (const x of list) { if (x.op !== 'set' && x.op !== 'del') continue; const k = x.c + '|' + x.id;
+      if (x.op === 'set' && newer.has(k) && String(JSON.parse(x.json).at || '') < newer.get(k)) { old.push(x); continue; }
+      if (last.has(k)) old.push(last.get(k)); last.delete(k); last.set(k, x); }   // changed many times with no signal: only the last one matters
+    const data = [...last.values()];
     for (let i = 0; i < data.length; i += 400) { const grp = data.slice(i, i + 400); await run('dbBatch', grp.map(x => ({ op: x.op, c: x.c, id: x.id, json: x.json }))); for (const x of grp) await sent(x); render(); }
+    for (const x of old) await sent(x); newer.clear();
     // one photo that Drive refuses must not hold up the others (or the ticks coming in): keep it, try it again later, carry on
     let bad = 0, why = '';
     for (const it of rest) {
@@ -110,11 +136,20 @@
     S.photo = bad ? bad + ' photo' + (bad > 1 ? 's' : '') + ' not accepted by Drive yet' + (why ? ' (' + why + ')' : '') + '. Kept on this phone and tried again' : '';
   }
   async function pull(full) {
-    const r = await run('dbSince', full ? 0 : Math.max(0, since - 20000)); since = Math.max(since, r.now);
+    const t0 = Date.now(), r = await run('dbSince', full ? 0 : Math.max(0, since - 20000)), off = r.now - (t0 + Date.now()) / 2; S.clock = Math.abs(off) > 120000 ? Math.round(Math.abs(off) / 60000) : 0; if (r.docs.length > 20 && window.__castleBefore) window.__castleBefore(); since = Math.max(since, r.now);
     const by = {}; let any = false;
     for (const d of r.docs) {
-      const k = d.c + '|' + d.id; if (pend.has(k)) continue;
-      const s = ensure(d.c), had = d.id in s;
+      const k = d.c + '|' + d.id, s = ensure(d.c), had = d.id in s;
+      if (pend.has(k)) {   // changed here and not sent yet: it stays, unless the one in Drive was made later
+        if (d.c === 'notes' && d.json && had) { const v = JSON.parse(d.json), my = s[d.id];
+          if (v.by !== my.by && String(v.at || '') !== base.get(d.id)) {
+            const j = joinNotes(my, v), t = Math.max(Date.now(), Date.parse(v.at) + 1 || 0, Date.parse(my.at) + 1 || 0), n = Object.assign(j, { at: new Date(t).toISOString(), by: DEV });
+            if (j.text !== (my.text || '') || JSON.stringify(j.meas) !== JSON.stringify(my.meas || [])) { s[d.id] = n; (by.notes = by.notes || []).push(ch('modified', d.id, n)); any = true; base.set(d.id, String(v.at || '')); await enqueue({ op: 'set', c: 'notes', id: d.id, json: JSON.stringify(n), b: base.get(d.id) }); }
+            else base.set(d.id, String(v.at || ''));
+          } continue; }
+        let at = ''; try { at = d.json ? String(JSON.parse(d.json).at || '') : ''; } catch (e) {}
+        if (!at || !had || !(at > String(s[d.id].at || ''))) continue;
+        newer.set(k, at); pend.delete(k); }
       if (d.json) { const v = JSON.parse(d.json); if (had && JSON.stringify(s[d.id]) === JSON.stringify(v)) continue; s[d.id] = v; (by[d.c] = by[d.c] || []).push(ch(had ? 'modified' : 'added', d.id, v)); any = true; }
       else if (had) { const old = s[d.id]; delete s[d.id]; (by[d.c] = by[d.c] || []).push(ch('removed', d.id, old)); any = true; }
     }
@@ -123,20 +158,22 @@
   let inflight = null, again = false, wantFull = true, lastFull = 0, planP = null;
   function cycle(full) {
     if (full) wantFull = true;
+    if (!CONNECTED) { boot.then(() => { firstDone(); render(); }); return Promise.resolve(); }
     if (inflight) { again = true; return inflight; }
     return inflight = (async () => {
       S.busy = true; render();
       try {
         await boot; let held = null;
-        try { await pump(); } catch (e) { if (e && e.answered && e.code !== 'bad_key') held = e; else throw e; }   // Drive answered but refused something: still bring the other devices' changes in
-        if (planP) { await run('plan', planP.rows); await kvSet('planHash', planP.h); planP = null; }
+        // what the other devices did comes first, so an old change waiting here can never cover a later one
         const f = wantFull || Date.now() - lastFull > 180000; await pull(f); if (f) { wantFull = false; lastFull = Date.now(); }
+        try { await pump(); } catch (e) { if (e && e.answered && e.code !== 'bad_key') held = e; else throw e; }
+        if (planP) { await run('plan', planP.rows); await kvSet('planHash', planP.h); planP = null; }
         if (held) throw held; S.ok = Date.now(); S.err = '';
       } catch (e) { S.err = e && e.code === 'bad_key' ? 'the key is wrong' : navigator.onLine === false ? 'no signal' : String((e && e.message) || e).slice(0, 80); }
       finally { inflight = null; S.busy = false; firstDone(); render(); if (again) { again = false; setTimeout(() => cycle(), 50); } }
     })();
   }
-  setInterval(() => cycle(), 15000);
+  setInterval(() => { if (!document.hidden || qn) cycle(); }, 15000);
   addEventListener('online', () => cycle(true)); addEventListener('focus', () => cycle(true));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) cycle(true); });
   cycle(true);
@@ -146,13 +183,13 @@
     collection: c => ({
       doc: id => ({
         get: async () => { await boot; const v = ensure(c)[id]; return { exists: v !== undefined, id, data: () => v }; },
-        set: async data => { await boot; data = tag(c, data); const s = ensure(c), had = id in s; s[id] = clone(data); emit(c, [ch(had ? 'modified' : 'added', id, s[id])]); saveCache(); await enqueue({ op: 'set', c, id, json: JSON.stringify(data) }); },
+        set: async data => { await boot; data = later(c, id, tag(c, data)); const s = ensure(c), had = id in s; if (c === 'notes' && !pend.has('notes|' + id)) base.set(id, had ? String(s[id].at || '') : ''); s[id] = clone(data); emit(c, [ch(had ? 'modified' : 'added', id, s[id])]); saveCache(); await enqueue(Object.assign({ op: 'set', c, id, json: JSON.stringify(data) }, c === 'notes' ? { b: base.get(id) } : {})); },
         update: async data => { await boot; return db.collection(c).doc(id).set(Object.assign({}, ensure(c)[id] || {}, data)); },
         delete: async () => { await boot; const s = ensure(c), old = s[id]; delete s[id]; if (old !== undefined) emit(c, [ch('removed', id, old)]); saveCache(); await enqueue({ op: 'del', c, id }); }
       }),
       setMany: async items => {
         await boot; const s = ensure(c), changes = [], q = [], t0 = Date.now();
-        items.forEach((x, i) => { const dd = tag(c, x.data), had = x.id in s; s[x.id] = clone(dd); changes.push(ch(had ? 'modified' : 'added', x.id, s[x.id])); q.push({ op: 'set', c, id: x.id, json: JSON.stringify(dd), k: uid(), t: t0 + i }); });
+        items.forEach((x, i) => { const dd = later(c, x.id, tag(c, x.data)), had = x.id in s; s[x.id] = clone(dd); changes.push(ch(had ? 'modified' : 'added', x.id, s[x.id])); q.push({ op: 'set', c, id: x.id, json: JSON.stringify(dd), k: uid(), t: t0 + i }); });
         q.forEach(it => pend.set(c + '|' + it.id, it.k)); qn += q.length;
         emit(c, changes); saveCache();
         try { await qPutMany(q); } catch (e) { qn -= q.length; q.forEach(it => pend.delete(c + '|' + it.id)); throw e; }
@@ -195,7 +232,7 @@
     clearTimeout(toast.t); toast.t = setTimeout(() => { bar.style.display = 'none'; }, link ? 15000 : 4000);
   }
   const downloads = { save: async ({ filename, data }) => { toast('☁ Saving the PDF to Drive…'); const url = await run('savePdf', filename, await toB64(data)); toast('✓ PDF saved in Drive › PDF exports.', url); try { window.open(url, '_blank'); } catch (e) {} } };
-  const api = { db, assets, downloads };
+  const api = CONNECTED ? { db, assets, downloads } : { db, assets };
   window.claude = { use: async n => api[n] || null };
 })();
 </script>
@@ -593,6 +630,13 @@ button.term { font: inherit; font-weight: 700; color: var(--accent); background:
 .crit { color: var(--alarm); font-weight: 800; }
 .need { display: block; font-size: 0.76rem; color: var(--alarm); margin-top: 2px; }
 .need.soft { color: var(--muted); }
+.setsec { padding: 12px 0; border-top: 1px solid var(--line); } .setsec h3 { margin: 0 0 6px; } .setsec .pmbtns { margin: 8px 0; }
+.setmore { margin: 8px 0; } .setmore > summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; font-weight: 600; } .setmore > summary::before { content: '▸'; margin-right: 8px; } .setmore[open] > summary::before { content: '▾'; }
+.setsec .filebtn { position: relative; display: inline-flex; align-items: center; } .setsec .filebtn input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.hist { list-style: none; margin: 0; padding: 0; } .hist li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); font-size: 0.86rem; } .hist li > span { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; } .hist b { display: block; } .hist .pmbtn.armed { background: #b91c1c; color: #fff; }
+.setready { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 0.86rem; } .setready .pmbtns { margin-bottom: 0; }
+#newVer { position: fixed; left: 12px; right: 12px; bottom: calc(104px + env(safe-area-inset-bottom,0px)); z-index: 9500; margin: 0 auto; max-width: 520px; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 14px; background: #1b3a7a; color: #fff; font: 600 0.92rem/1.35 system-ui, sans-serif; box-shadow: 0 6px 20px rgba(0,0,0,.3); } #newVer[hidden] { display: none; } #newVer span { flex: 1; } #newVer button { min-height: 42px; padding: 0 14px; border: 0; border-radius: 10px; background: #fff; color: #1b3a7a; font: 700 0.9rem system-ui, sans-serif; } #newVer button.x { background: transparent; color: #fff; padding: 0 10px; }
+#settings .pmbtns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } #settings .pmbtn { padding: 0 14px; background: transparent; color: inherit; border: 1.5px solid var(--line); font: 700 0.85rem/1.2 var(--font-body); } #settings :is(#syncSave, #verGet, #upReady button) { background: var(--workc); color: #111; border-color: transparent; } #settings .pmbtn-x { color: #b91c1c !important; } #settings .pmbtn.armed { background: #b91c1c !important; color: #fff !important; }
 .pmnote { font-size: 0.76rem; color: var(--muted); }
 #shopping .xtra { font: 700 0.68rem var(--font-body); color: var(--alarm); margin-left: 6px; }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
@@ -1086,13 +1130,31 @@ html body .topbar .ttl b{font-size:1.15rem}
       <div class="scroll"><table class="tbl" id="matT"><thead><tr><th>✓</th><th>Item</th><th>Qty</th></tr></thead><tbody></tbody></table></div>
     </div>
     <div class="card" id="settings">
-      <details><summary><h2 style="display:inline">⚙ Settings · Google Drive sync</h2> <span class="pmnote" id="syncState"></span></summary>
-      <p class="legend-note">Paste the web app URL and the key from your "Castle Road sync" Apps Script. They are saved on this phone only (never in the page or on GitHub). Ticks, notes and photos are kept on the phone first and sent to Drive whenever there is signal.</p>
-      <label class="setf">Sync URL <input type="url" id="syncUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false"></label>
+      <h2>⚙ Settings</h2>
+      <section class="setsec"><h3>Your devices <span class="pmnote" id="syncState"></span></h3>
+      <p class="legend-note" id="syncIntro"></p>
+      <label class="setf">Google address <input type="url" id="syncUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false"></label>
       <label class="setf">Key <input type="password" id="syncKey" autocomplete="off" spellcheck="false"></label>
-      <div class="pmbtns"><button type="button" class="pmbtn" id="syncSave">Save and connect</button><button type="button" class="pmbtn" id="syncTest">Test</button><button type="button" class="pmbtn pmbtn-x" id="syncOff">Disconnect this phone</button></div>
+      <div class="pmbtns"><button type="button" class="pmbtn" id="syncSave">Save and connect</button><button type="button" class="pmbtn" id="syncTest">Test</button><button type="button" class="pmbtn" id="syncCopy">Copy address and key</button><button type="button" class="pmbtn pmbtn-x" id="syncOff">Disconnect this device</button></div>
       <p class="pmnote" id="syncMsg" role="status"></p>
-      <h3 style="margin:16px 0 6px">Export</h3><p class="legend-note">Downloads the full app code (every task, the 3D model and all the logic) as one .html file. Ticks, notes and photos stay in Drive; this is the code only.</p><div class="pmbtns"><button type="button" class="pmbtn" id="exportApp">⬇ Export the full app code</button></div><p class="pmnote" id="exportMsg" role="status"></p>
+      <details class="setmore"><summary>Where do I find them?</summary><p class="legend-note">On a device with a blue dot: tap "Copy address and key" here, then paste both into the address box of the other one. If no device has them: script.google.com › Castle Road sync. The address is in Deploy › Manage deployments, and the key is in Project settings › Script properties › SYNC_KEY.</p></details></section>
+      <section class="setsec"><h3>App version</h3>
+      <p class="legend-note" id="verNow">Not checked yet.</p>
+      <div class="pmbtns"><button type="button" class="pmbtn" id="verGet">↻ Get the latest version</button></div>
+      <p class="pmnote" id="verMsg" role="status"></p>
+      <p class="pmnote" id="offState" role="status"></p>
+      <details class="setmore" id="verList"><summary>Version history</summary><p class="legend-note">Every version of the app, newest first. Going back changes the app on all your devices. Your ticks, notes and photos are not touched.</p><ol class="hist" id="verRows"></ol></details>
+      <details class="setmore"><summary>Upload a new version</summary><p class="legend-note">Pick the new index.html, or a .zip with it inside. It is checked first, then it goes to GitHub and is live in a minute or two.</p>
+      <label class="setf">GitHub token (once per device) <input type="password" id="ghTok" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></label>
+      <p class="legend-note"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Make a token ↗</a>: only the Obra repository, permission Contents: Read and write. It stays on this device and is not in Drive.</p>
+      <div class="pmbtns"><button type="button" class="pmbtn" id="ghSave">Save token</button><label class="pmbtn filebtn">⬆ Choose the file<input type="file" id="upFile" multiple accept=".html,.htm,.zip,.js,.webmanifest,.png,text/html,application/zip"></label><button type="button" class="pmbtn" id="exportApp">⬇ Download this version</button></div>
+      <div id="upReady" class="setready" hidden></div>
+      <p class="pmnote" id="upMsg" role="status"></p><p class="pmnote" id="exportMsg" role="status"></p></details></section>
+      <section class="setsec"><h3>History of your ticks and notes</h3>
+      <p class="legend-note">This device keeps a copy as you work: the last 10 and one a day for 30 days. It works with no internet. Photos are never removed.</p>
+      <details class="setmore" id="snapList"><summary>Go back to an earlier moment</summary><ol class="hist" id="snapRows"></ol></details>
+      <div class="pmbtns"><button type="button" class="pmbtn" id="bakSave">⬇ Save a backup file</button><label class="pmbtn filebtn">⬆ Open a backup file<input type="file" id="bakOpen" accept=".json,application/json"></label></div>
+      <p class="pmnote" id="snapMsg" role="status"></p></section>
       </details>
     </div>
 </div>
@@ -1133,7 +1195,7 @@ sec(CastleIcon.svg('home', 20) + ' View · floors and layers', $('.controls'), t
 sec(CastleIcon.svg('box', 20) + ' Materials and orders', $('#shopping'));
 sec(CastleIcon.svg('plug', 20) + ' Alarm cable schedule', $('#sched').closest('.card'));
 sec(CastleIcon.svg('doc', 20) + ' Reports and handover pack', $('#pack'));
-sec(CastleIcon.svg('gear', 20) + ' Settings and Drive sync', $('#settings'));
+sec(CastleIcon.svg('gear', 20) + ' Settings, sync and versions', $('#settings'));
 sec(CastleIcon.svg('wrench', 20) + ' Advanced · tick in bulk', $('.pmbtns', pm));
 const bd = mk('div'); bd.id = 'backdrop'; bd.hidden = true;
 const toggle = on => { drawer.hidden = bd.hidden = !on; };
@@ -2351,7 +2413,7 @@ function dgxHydrate(box) {
   const can = typeof assetsApi !== 'undefined' && !!assetsApi, mine = evFor('el:' + tag);
   const g = el('div', 'evgrid'); mine.forEach(e => g.append(thumb(e, can)));
   ph.append(el('b', '', 'Photos of ' + tag + ' (' + mine.length + ')'));
-  if (!mine.length) ph.append(el('p', 'pmnote', can ? 'None yet. Photograph it as found, and again before it is closed.' : 'None yet. Photos need Drive: connect it in Menu › Settings and Drive sync.'));
+  if (!mine.length) ph.append(el('p', 'pmnote', can ? 'None yet. Photograph it as found, and again before it is closed.' : 'None yet. This browser cannot keep photos (private window?).'));
   ph.append(g);
   for (const o of DGX_INHERIT[tag] || []) { const L = evFor('el:' + o); if (!L.length) { ph.append(el('p', 'pmnote', 'Old ' + o + ': no photo yet (add one on the ' + o + ' card before taking it down).')); continue; } ph.append(el('b', '', 'Before: old ' + o + ' (what it did, how it was connected)')); const g2 = el('div', 'evgrid'); L.forEach(e => g2.append(thumb(e, false))); ph.append(g2); }
   const sel = box.querySelector('.dgxsel');
@@ -3118,8 +3180,10 @@ try { Object.assign(ticks, JSON.parse(localStorage.getItem(LS) || '{}')); } catc
 const isDone = id => !!ticks[id];
 const TAPS = 'castle-tick-at', tapAt = {};   // id -> when it was last ticked OR unticked on this phone (newest tap wins against Drive)
 try { Object.assign(tapAt, JSON.parse(localStorage.getItem(TAPS) || '{}')); for (const id in ticks) if (tapAt[id]) tickAt[id] = tapAt[id]; } catch (e) {}
-function saveTicks() { try { localStorage.setItem(LS, JSON.stringify(ticks)); localStorage.setItem(TAPS, JSON.stringify(tapAt)); } catch (e) {} }
-function putTick(id, on, at) { if (on) { ticks[id] = true; tickAt[id] = at; } else { delete ticks[id]; delete tickAt[id]; } tapAt[id] = at; }
+const ONAT = 'castle-tick-on', onAt = {};   // id -> when the work was really done, for ticks brought back from the history (their tap time is the time of going back)
+try { Object.assign(onAt, JSON.parse(localStorage.getItem(ONAT) || '{}')); for (const id in onAt) if (ticks[id]) tickAt[id] = onAt[id]; } catch (e) {}
+function saveTicks() { try { localStorage.setItem(LS, JSON.stringify(ticks)); localStorage.setItem(TAPS, JSON.stringify(tapAt)); localStorage.setItem(ONAT, JSON.stringify(onAt)); } catch (e) {} }
+function putTick(id, on, at) { delete onAt[id]; if (on) { ticks[id] = true; tickAt[id] = at; } else { delete ticks[id]; delete tickAt[id]; } tapAt[id] = at; }
 const dayDoneId = d => 'day.' + d;
 function curDay() { for (let d = 0; d <= 16; d++) if (!isDone(dayDoneId(d))) return d; return 16; }
 function unmetDeps(st) { return st.deps.filter(x => !isDone(x)); }
@@ -3318,7 +3382,7 @@ async function setTick(id, on) {
     catch (e) { saveNote('Not saved for everyone (' + (e && e.code || 'error') + '): only this browser remembers it.'); }
   }
 }
-function saveNote(t) { document.getElementById('pmSave').textContent = t || (store ? 'Ticks are saved with this page, for everyone who opens it.' : 'Ticks are kept in this browser only.'); }
+function saveNote(t) { document.getElementById('pmSave').textContent = t || (window.__castleSync ? 'Ticks are saved on this device and sent to your other devices.' : 'Ticks are saved on this device only. Connect it in Menu › Settings to share them.'); }
 function ckItem(id, text, cls) {
   const li = el('li', cls); li.dataset.id = id;
   const cb = el('input'); cb.type = 'checkbox'; cb.checked = isDone(id); cb.id = 'ck_' + key(id); if (window.__editMode) { cb.disabled = true; cb.title = 'Plan mode: switch to Work to tick this'; }
@@ -3631,7 +3695,7 @@ document.getElementById('markNone').addEventListener('click', e => {
 // a tick made before tap times were kept: before the works start, and always later than what Drive holds
 function oldTapTime(after) { const t = Math.min(Date.now(), Date.parse('2026-12-31T22:00:00Z')); return new Date(Math.max(t, after ? Date.parse(after) + 1000 : 0) || t).toISOString(); }
 function sendTicks(ids) {
-  const col = store.collection('ticks'), items = [...new Set(ids)].map(id => ({ id: key(id), data: { id, done: isDone(id), at: tapAt[id] || new Date().toISOString() } }));
+  const col = store.collection('ticks'), items = [...new Set(ids)].map(id => ({ id: key(id), data: Object.assign({ id, done: isDone(id), at: tapAt[id] || new Date().toISOString() }, onAt[id] ? { on: onAt[id] } : {}) }));
   return col.setMany ? col.setMany(items) : Promise.all(items.map(x => col.doc(x.id).set(x.data)));
 }
 (async () => {
@@ -3639,7 +3703,8 @@ function sendTicks(ids) {
   const db = window.claude && window.claude.use ? await window.claude.use('db') : null;
   if (!db) { saveNote(''); if (!userMoved) setDay(curDay()); return; }
   store = db; saveNote(''); try { connectChecks(db); } catch (e) { console.error(e); } try { if (window.__planConnect) window.__planConnect(db); } catch (e) { console.error(e); }
-  let pushed = true; try { pushed = !!localStorage.getItem('castle-sync-pushed'); } catch (e) {}
+  let pushed = true; try { pushed = !!window.__castleSync && !!localStorage.getItem('castle-sync-pushed'); } catch (e) {}
+  const setPushed = () => { if (window.__castleSync) try { localStorage.setItem('castle-sync-pushed', '1'); } catch (e) {} };   // only a connected device has really sent them
   const mine = pushed ? null : Object.assign({}, ticks);
   try { db.collection('choices').onSnapshot(snap => { for (const ch of snap.docChanges()) { const v = ch.doc.data(); if (ch.doc.id === 'sw1' && v && (v.v === 'A' || v.v === 'B') && v.v !== sw1Chosen) setSw1(v.v, true); if (ch.doc.id === 'circ' && v && (v.v === 'A' || v.v === 'B') && v.v !== circChosen) setCirc(v.v, true); } }, () => {}); } catch (e) {}
   const t = setTimeout(() => { if (!firstSync && !userMoved) setDay(curDay()); }, 10000);
@@ -3649,12 +3714,12 @@ function sendTicks(ids) {
     for (const ch of snap.docChanges()) { const v = ch.doc.data(); if (!v || !v.id) continue; inDb.add(v.id);
       const on = ch.type !== 'removed' && !!v.done, at = String(v.at || ''), mineAt = tapAt[v.id] || '';
       if (ch.type !== 'removed' && on !== isDone(v.id) && (mineAt ? mineAt > at : !firstSync && mine && isDone(v.id))) { if (!mineAt) putTick(v.id, true, oldTapTime(at)); ups.push(v.id); continue; }
-      if (on) { ticks[v.id] = true; tickAt[v.id] = at; } else { delete ticks[v.id]; delete tickAt[v.id]; }
+      delete onAt[v.id]; if (on) { ticks[v.id] = true; tickAt[v.id] = v.on || at; if (v.on) onAt[v.id] = v.on; } else { delete ticks[v.id]; delete tickAt[v.id]; }
       if (at) tapAt[v.id] = at; else delete tapAt[v.id]; }
     if (!firstSync && mine) for (const id of new Set([...Object.keys(mine), ...Object.keys(tapAt)])) if (!inDb.has(id)) { if (isDone(id) && !tapAt[id]) putTick(id, true, oldTapTime('')); ups.push(id); }
     saveTicks();
-    if (ups.length) sendTicks(ups).then(() => { try { localStorage.setItem('castle-sync-pushed', '1'); } catch (e) {} }).catch(() => {});
-    else if (!firstSync) { try { localStorage.setItem('castle-sync-pushed', '1'); } catch (e) {} }
+    if (ups.length) sendTicks(ups).then(setPushed).catch(() => {});
+    else if (!firstSync) setPushed();
     if (!firstSync) { firstSync = true; clearTimeout(t); if (!userMoved) { setDay(curDay()); return; } }
     softPM(); placeAll();
   }, () => { clearTimeout(t); if (!userMoved) setDay(curDay()); });
@@ -3734,7 +3799,7 @@ async function shrink(file) {   // phone photos -> at most 1600 px JPEG (keeps u
   } catch (e) { return { blob: file, type: file.type }; }
 }
 async function addFiles(files, base) {
-  if (!assetsApi || !evdb) { evMsg('Photos need Drive: connect it in Menu › Settings and Drive sync.'); return; }
+  if (!assetsApi || !evdb) { evMsg('This browser cannot keep photos (private window?).'); return; }
   let n = 0;
   for (const f of files) {
     n++;
@@ -3803,7 +3868,7 @@ function renderEvPop() {
   const ta = document.getElementById('evNote'); if (document.activeElement !== ta && !evDirty) ta.value = (NOTES[evOpen] && NOTES[evOpen].text) || '';
   const can = !!(assetsApi && evdb);
   for (const id of ['evPhotos', 'evPdf']) document.getElementById(id).disabled = !can;
-  if (!can) evMsg('Photos need Drive: connect it in Menu › Settings and Drive sync. Notes are saved on this phone.');
+  if (!can) evMsg('This browser cannot keep photos (private window?). Notes are saved on this phone.');
   evExtras();
 }
 document.getElementById('evX').addEventListener('click', closeEv);
@@ -4255,33 +4320,181 @@ window.__dbg = { camera, controls, items, EV, NOTES, openEv, closeEv, buildPdf, 
     walk(); const moved = controls.update(); paintMarks(); renderer.render(scene, camera);
     if (moved || window.__labDirty || now - lastLab > 1000) { lastLab = now; window.__labDirty = false; focusLabels(); labelRenderer.render(scene, camera); } })(performance.now()); }
 
-// ---------- settings: Drive sync key (kept on this phone) + offline copy of the page
+// ---------- settings: devices, app versions, history of ticks and notes, offline copy
 (() => {
-  const $ = id => document.getElementById(id), LSK = 'castle-sync';
-  let cfg = null; try { cfg = JSON.parse(localStorage.getItem(LSK) || 'null'); } catch (e) {}
-  const mode = window.__castleSync;
-  $('syncState').textContent = mode === 'gas' ? '· running inside Google, saving to Drive' : mode === 'key' ? '· connected to Drive' : '· not connected (ticks stay on this phone)';
-  if (mode === 'gas') { $('syncUrl').disabled = $('syncKey').disabled = true; }
+  const $ = id => document.getElementById(id), L = window.__castleConn, KV = window.__castleKV, mode = window.__castleSync, on = !!mode;
+  const B = (t, fn, c) => { const b = el('button', c || 'pmbtn', t); b.type = 'button'; b.addEventListener('click', () => fn(b)); return b; };
+  const sayIn = id => t => { $(id).textContent = t; }, msg = sayIn('syncMsg'), ver = sayIn('verMsg'), up = sayIn('upMsg'), snapMsg = sayIn('snapMsg');
+  const why = e => e && e.message ? e.message : String(e), offline = () => navigator.onLine === false;
+  const when = t => new Date(t).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  // two taps for anything that changes a lot
+  const twice = (b, label, fn) => { if (b.dataset.arm) { clearTimeout(+b.dataset.arm); delete b.dataset.arm; b.classList.remove('armed'); b.textContent = b.dataset.t; fn(); return; }
+    b.dataset.t = b.textContent; b.textContent = label; b.classList.add('armed'); b.dataset.arm = setTimeout(() => { delete b.dataset.arm; b.classList.remove('armed'); b.textContent = b.dataset.t; }, 5000); };
+  const save = (name, blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); };
+
+  // ===== devices
+  let cfg = null; try { cfg = JSON.parse(localStorage.getItem('castle-sync') || 'null'); } catch (e) {}
+  $('syncState').textContent = mode === 'gas' ? '· running inside Google' : on ? '· connected' : '· not connected';
+  $('syncIntro').textContent = on ? 'This device shares ticks, checks, notes and photos with your other devices. With no signal they wait here and go up by themselves.' : 'This device keeps everything you do, but it does not share with your other devices until you connect it.';
+  $('syncOff').hidden = $('syncCopy').hidden = mode !== 'key';
+  if (mode === 'gas') $('syncUrl').disabled = $('syncKey').disabled = true;
   if (cfg) { $('syncUrl').value = cfg.url || ''; $('syncKey').value = cfg.key || ''; }
-  const msg = t => { $('syncMsg').textContent = t; };
-  async function test(url, key) {
-    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ k: key, fn: 'ping', a: [] }) });
-    const j = await r.json(); if (!j.ok) throw new Error(j.code === 'bad_key' ? 'the key is wrong' : (j.error || j.code)); return j.r;
+  async function test(c) {   // a wrong key stops here; no signal does not
+    let j; try { const r = await fetch(c.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ k: c.key, fn: 'ping', a: [] }) }); j = await r.json(); }
+    catch (e) { return offline() ? 'offline' : 'silent'; }
+    if (!j.ok) throw new Error(j.code === 'bad_key' ? 'the key is wrong' : (j.error || j.code)); return 'ok'; }
+  async function connect(c, say) {
+    say('Checking…'); let r; try { r = await test(c); } catch (e) { say('✗ Not connected: ' + why(e) + '.'); return; }
+    if (r === 'silent') { say('✗ Google did not answer. Check the address ends in /exec and the deployment is open to "Anyone", then try again.'); return; }
+    await takeSnap('before connecting');
+    if (!L.save(c)) { say('✗ This browser will not store it (private window?).'); return; }
+    say(r === 'offline' ? '✓ Saved. It connects as soon as there is internet.' : '✓ Connected. Bringing everything together…'); setTimeout(() => location.reload(), 700);
   }
-  const read = () => ({ url: $('syncUrl').value.trim(), key: $('syncKey').value.trim() });
-  $('syncTest').addEventListener('click', async () => {
-    const c = read(); if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(c.url) || !c.key) { msg('Paste the /exec URL and the key first.'); return; }
-    msg('Testing…'); try { await test(c.url, c.key); msg('✓ Drive answered. Press Save and connect.'); } catch (e) { msg('✗ Not working: ' + (e.message || e) + '. Check the URL ends in /exec and the deployment is "Anyone".'); }
-  });
-  $('syncSave').addEventListener('click', async () => {
-    const c = read(); if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(c.url) || !c.key) { msg('Paste the /exec URL and the key first.'); return; }
-    msg('Checking…'); try { await test(c.url, c.key); } catch (e) { msg('✗ Not saved: ' + (e.message || e) + '.'); return; }
-    try { localStorage.setItem(LSK, JSON.stringify(c)); localStorage.removeItem('castle-sync-pushed'); } catch (e) { msg('✗ This browser will not store it (private mode?).'); return; }
-    msg('✓ Saved. Reloading to connect…'); setTimeout(() => location.reload(), 600);
-  });
-  $('syncOff').addEventListener('click', () => { try { localStorage.removeItem(LSK); } catch (e) {} msg('Disconnected. Reloading…'); setTimeout(() => location.reload(), 600); });
-  // offline copy: the page and 3D library are cached by sw.js (GitHub only; Google pages can't use it)
-  if ('serviceWorker' in navigator && location.protocol === 'https:' && !/google/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});
+  window.__castleConnect = () => { const dr = $('drawer'), box = $('settings'); if (dr && dr.hidden) $('menuBtn').click(); const sec = box.closest('details'); if (sec) sec.open = true; setTimeout(() => { box.scrollIntoView({ block: 'start' }); $('syncUrl').focus({ preventScroll: true }); }, 80); };
+  $('syncCopy').addEventListener('click', async () => { const t = cfg.url + '\n' + cfg.key; try { await navigator.clipboard.writeText(t); msg('✓ Copied. Paste it into the address box on the other device.'); } catch (e) { $('syncKey').type = 'text'; msg('This browser will not copy. The key is shown above.'); } });
+  $('syncUrl').addEventListener('paste', e => { const m = /(https:\/\/script\.google\.com\/\S+?\/exec)\s+(\S+)/.exec((e.clipboardData || window.clipboardData).getData('text')); if (m) { e.preventDefault(); $('syncUrl').value = m[1]; $('syncKey').value = m[2]; msg('Both are in. Tap Save and connect.'); } });
+  const typed = () => ({ url: $('syncUrl').value.trim(), key: $('syncKey').value.trim() });
+  $('syncTest').addEventListener('click', async () => { const c = typed(); if (!L.ok(c)) { msg('Paste the address that ends in /exec and the key first.'); return; } msg('Testing…'); try { const r = await test(c); msg(r === 'ok' ? '✓ Google answered.' : r === 'offline' ? 'No internet now.' : '✗ Google did not answer. The deployment must be open to "Anyone".'); } catch (e) { msg('✗ ' + why(e) + '.'); } });
+  $('syncSave').addEventListener('click', () => { const c = typed(); if (!L.ok(c)) { msg('Paste the address that ends in /exec and the key first.'); return; } connect(c, msg); });
+  $('syncOff').addEventListener('click', e => twice(e.currentTarget, 'Tap again to disconnect', async () => { L.off(); try { await KV.del('conn'); } catch (x) {} msg('Disconnected. What is on this device stays. Reloading…'); setTimeout(() => location.reload(), 600); }));
+  if (!on) setTimeout(() => snack('This device is not connected, so it does not sync with your others.', 'Connect', window.__castleConnect, 9000), 1500);
+
+  // ===== history of ticks and notes (kept on this device, works with no internet)
+  const clone = x => JSON.parse(JSON.stringify(x));
+  const state = () => { ensureLocalNotes(); const t = {}; for (const id in ticks) t[id] = tickAt[id] || ''; const c = {}; for (const id in CHK) if (CHK[id].ok) c[id] = CHK[id].h || '';
+    const n = {}; for (const s in NOTES) if (NOTES[s] && (NOTES[s].text || (NOTES[s].meas || []).length)) n[s] = { text: NOTES[s].text || '', meas: NOTES[s].meas || [] };
+    return clone({ v: 1, ticks: t, checks: c, notes: n, edits: window.__planEdits.get(), sw1: sw1Chosen || '', circ: circChosen || '' }); };
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), count = s => [Object.keys(s.ticks).length, Object.keys(s.checks).length, Object.keys(s.notes).length];
+  const sayCount = ([t, c, n]) => t + ' done · ' + c + ' checked · ' + n + ' note' + (n === 1 ? '' : 's');
+  let snapping = Promise.resolve();
+  function takeSnap(reason, gap) { const s = state(); return snapping = snapping.then(async () => {
+    if (!count(s).some(x => x) && !Object.keys(s.edits).length) return;
+    let idx = (await KV.get('snapIdx')) || []; const last = idx[idx.length - 1];
+    if (last && gap && Date.now() - last.at < gap) return;
+    if (last && same(await KV.get('snap:' + last.at), s)) return;
+    const at = Math.max(Date.now(), last ? last.at + 1 : 0); await KV.set('snap:' + at, s); idx.push({ at, why: reason || '', n: count(s) });
+    const keep = new Set(idx.slice(-10).map(x => x.at)), days = {}; idx.forEach(x => { days[new Date(x.at).toDateString()] = x.at; }); Object.values(days).sort((a, b) => a - b).slice(-30).forEach(x => keep.add(x));
+    for (const x of idx) if (!keep.has(x.at)) await KV.del('snap:' + x.at);
+    await KV.set('snapIdx', idx.filter(x => keep.has(x.at))); if ($('snapList').open) snapRows();
+  }).catch(e => console.warn('history', e)); }
+  // Going back is a new change made now, so it wins on every device and reaches them like any other tap
+  function putState(s) {
+    const at = new Date().toISOString(), T = [], C = [];
+    flushTyping();
+    for (const id of new Set([...Object.keys(ticks), ...Object.keys(s.ticks)])) { const want = id in s.ticks; if (want === isDone(id)) continue; putTick(id, want, at); if (want && s.ticks[id]) { onAt[id] = s.ticks[id]; tickAt[id] = s.ticks[id]; } T.push(id); }
+    for (const id of new Set([...Object.keys(CHK), ...Object.keys(s.checks)])) { const want = id in s.checks; if (want === isChecked(id) && (!want || (CHK[id].h || '') === s.checks[id])) continue; CHK[id] = { id, ok: want, at, h: want ? s.checks[id] : '' }; C.push(id); }
+    saveTicks(); saveChecks(); if (store) { if (T.length) sendTicks(T).catch(() => {}); if (C.length) sendChecks(C).catch(() => {}); }
+    for (const k of new Set([...Object.keys(NOTES), ...Object.keys(s.notes)])) { const w = s.notes[k] || { text: '', meas: [] }, n = NOTES[k] || {}; if ((n.text || '') !== w.text || !same(n.meas || [], w.meas)) saveStepNote(k, clone(w)); }
+    const now = window.__planEdits.get(), E = [], strip = e => { const o = Object.assign({}, e); delete o.at; delete o.by; return o; };
+    for (const id of new Set([...Object.keys(now), ...Object.keys(s.edits)])) { const a = now[id], b = s.edits[id]; if (a && b && same(strip(a), strip(b))) continue;
+      const o = b ? clone(b) : { id }; if (!b) { ['mat', 'tool', 'nw'].forEach(k => { if (a[k]) o[k] = a[k]; }); if (a.nw) o.del = true; } delete o.by; if (a && strip(o) && !b && same(strip(a), strip(o))) continue; o.at = at; E.push(o); }
+    if (E.length) window.__planEdits.put(E);
+    if (s.sw1 && s.sw1 !== sw1Chosen) setSw1(s.sw1); if (s.circ && s.circ !== circChosen) setCirc(s.circ);
+    renderPM(); paintSubs(); placeAll(); refreshEv();
+  }
+  async function goBack(s, label) { await takeSnap('before going back'); const was = state(); putState(s); await takeSnap('went back'); snapMsg('✓ You are back at ' + label + '.'); snack('Back at ' + label + '.', 'Undo', () => { putState(was); snapMsg('Undone.'); }, 15000); }
+  async function snapRows() { const ol = $('snapRows'), idx = ((await KV.get('snapIdx').catch(() => null)) || []).slice().reverse(); ol.textContent = '';
+    if (!idx.length) ol.append(el('li', '', 'Nothing saved yet. The first copy is made a few seconds after you open the app.'));
+    for (const x of idx) { const li = el('li'), t = el('span'); t.append(el('b', '', when(x.at)), sayCount(x.n) + (x.why ? ' · ' + x.why : ''));
+      li.append(t, B('Go back to this', b => twice(b, 'Tap again to go back', async () => { const s = await KV.get('snap:' + x.at); if (s) goBack(s, when(x.at)); else snapMsg('That copy is no longer here.'); }))); ol.append(li); } }
+  $('snapList').addEventListener('toggle', () => { if ($('snapList').open) snapRows(); });
+  setTimeout(() => takeSnap('', 3600e3), 9000); setInterval(() => { if (!document.hidden) takeSnap('', 3600e3); }, 600e3);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) takeSnap('', 3600e3); });
+  window.__castleBefore = () => takeSnap('before changes from another device', 60e3);
+  ['markPrev', 'markAll', 'markNone'].forEach(id => $(id).addEventListener('click', () => takeSnap('before a bulk change'), true));
+  $('bakSave').addEventListener('click', () => { const s = state(); save('castle-road-backup-' + new Date().toISOString().slice(0, 10) + '.json', new Blob([JSON.stringify(Object.assign({ app: '7 Castle Road', at: new Date().toISOString() }, s))], { type: 'application/json' })); snapMsg('Saved: ' + sayCount(count(s)) + '. Photos are not in the file; they are in Drive.'); });
+  $('bakOpen').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    let s; try { s = JSON.parse(await f.text()); if (s.app !== '7 Castle Road' || s.v !== 1 || !['ticks', 'checks', 'notes', 'edits'].every(k => s[k] && typeof s[k] === 'object')) throw 0; } catch (x) { snapMsg('✗ That is not a backup from this app. Nothing changed.'); return; }
+    goBack(s, 'the backup of ' + when(s.at)); });
+
+  // ===== app versions
+  const REPO = 'nachostax/Obra', API = 'https://api.github.com/repos/' + REPO + '/', PAGE = new URL('./index.html', location.href).href.split(/[?#]/)[0], web = /^https?:$/.test(location.protocol) && mode !== 'gas';
+  // the code inside a page, reduced to a short mark: tells two versions apart wherever they were loaded from
+  const markOf = async doc => { const t = [...doc.querySelectorAll('script:not([src])')].map(x => x.textContent).join('\n'), h = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(t)); return [...new Uint8Array(h)].map(x => x.toString(16).padStart(2, '0')).join(''); };
+  const parse = html => new DOMParser().parseFromString(html, 'text/html'), whole = t => /^\s*(<!doctype html|<html)/i.test(t) && /<\/html>\s*$|<\/script>\s*$/i.test(t) && /id="driveShim"/.test(t) && t.length > 200000;
+  const mineP = markOf(document).catch(() => ''), LV = 'castle-live';
+  async function live() { const r = await fetch(PAGE + '?_v=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error('the server answered ' + r.status); const html = await r.text(); if (!whole(html)) throw new Error('what arrived is not the app (a wifi login page?)'); return { html, date: r.headers.get('last-modified') || '', tag: r.headers.get('etag') || '' }; }
+  async function keep(html) { const ks = (await caches.keys()).filter(k => /^castle-v/.test(k)); for (const k of ks) await (await caches.open(k)).put('./index.html', new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })); }
+  let lastCheck = 0, seen = null; try { seen = JSON.parse(localStorage.getItem(LV) || 'null'); } catch (e) {}
+  async function showVer() { const m = await mineP, d = seen && seen.date ? ' of ' + when(seen.date) : ''; $('verNow').textContent = !seen ? 'Not checked yet.' : seen.mark === m ? '✓ This device has the latest version' + d + '. Checked ' + when(seen.at) + '.' : 'A newer version' + d + ' is ready.'; return !!seen && seen.mark !== m; }
+  function banner(show) { let b = $('newVer'); if (!show) { if (b) b.hidden = true; return; } if (!b) { b = el('div'); b.id = 'newVer'; b.setAttribute('role', 'status'); b.append(el('span', '', 'New version of the app ready.'), B('Update', () => getLatest(), 'go'), B('✕', () => { b.hidden = true; }, 'x')); b.lastChild.setAttribute('aria-label', 'Later'); document.body.append(b); } b.hidden = false; }
+  async function check() { if (!web || offline() || Date.now() - lastCheck < 600e3) return; lastCheck = Date.now();
+    try { const h = await fetch(PAGE, { method: 'HEAD', cache: 'no-store' }), tag = h.ok ? h.headers.get('etag') : '';
+      if (!(seen && tag && tag === seen.tag)) { const l = await live(); seen = { mark: await markOf(parse(l.html)), date: l.date, tag: l.tag }; }
+      seen.at = Date.now(); localStorage.setItem(LV, JSON.stringify(seen)); banner(await showVer()); } catch (e) {} }
+  // never throws anything away first: with a bad signal you keep the version you have
+  async function getLatest() { if (!web) { ver('Open the app at nachostax.github.io/Obra to update it.'); return; } if (offline()) { ver('No internet now. You keep this version, and it works as it is.'); snack('No internet now. You keep this version.'); return; }
+    ver('Getting it…'); try { const l = await live(), m = await markOf(parse(l.html)); seen = { mark: m, date: l.date, tag: l.tag, at: Date.now() }; localStorage.setItem(LV, JSON.stringify(seen));
+      if (m === await mineP) { ver('✓ You already have the latest version.'); banner(false); showVer(); return; }
+      if (window.caches) await keep(l.html); try { const r = await navigator.serviceWorker.getRegistration(); if (r) await r.update(); } catch (e) {}
+      flushTyping(); await takeSnap('before an update'); ver('✓ Got it. Opening…'); setTimeout(() => location.reload(), 400);
+    } catch (e) { ver('✗ Could not get it: ' + why(e) + '. You keep this version.'); snack('Could not get the new version. You keep this one.'); } }
+  $('verGet').addEventListener('click', getLatest);
+  showVer(); setTimeout(check, 6000); document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); }); addEventListener('online', check);
+
+  // ----- GitHub: the list is open to everyone; changing the app needs the token
+  const TK = 'castle-gh-token', tok = () => { try { return localStorage.getItem(TK) || ''; } catch (e) { return ''; } };
+  if (tok()) $('ghTok').placeholder = 'Saved on this device';
+  async function gh(path, o) { const t = tok(), r = await fetch(API + path, Object.assign({ cache: 'no-store' }, o, { headers: Object.assign({ Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, t ? { Authorization: 'Bearer ' + t } : {}, o && o.body ? { 'Content-Type': 'application/json' } : {}) }));
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(r.status === 401 ? 'the GitHub token is wrong or has expired' : (r.status === 403 || r.status === 404) && t ? 'the GitHub token has no permission to write in Obra' : j.message || 'GitHub answered ' + r.status); } return r.json(); }
+  $('ghSave').addEventListener('click', async () => { const v = $('ghTok').value.trim(); if (!v) { if (tok()) twice($('ghSave'), 'Tap again to delete the token', () => { localStorage.removeItem(TK); $('ghTok').placeholder = 'github_pat_…'; up('Token deleted from this device.'); }); else up('Paste the token first.'); return; }
+    localStorage.setItem(TK, v); $('ghTok').value = ''; $('ghTok').placeholder = 'Saved on this device'; up('Checking…');
+    try { const r = await gh(''); up(r.permissions && r.permissions.push === false ? '✗ That token can read but not write. It needs Contents: Read and write.' : '✓ Token saved on this device.'); } catch (e) { up('✗ ' + why(e) + '.'); } });
+  const u8b64 = u => { let t = ''; for (let i = 0; i < u.length; i += 0x8000) t += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(t); };
+  async function publish(files, message, say) {   // one commit with every file, on top of what is there now (never forced)
+    if (!tok()) throw new Error('first save your GitHub token, in "Upload a new version"');
+    say('Sending to GitHub…'); const ref = await gh('git/ref/heads/main'), base = await gh('git/commits/' + ref.object.sha), tree = [];
+    for (const n in files) tree.push({ path: n, mode: '100644', type: 'blob', sha: (await gh('git/blobs', { method: 'POST', body: JSON.stringify({ content: u8b64(files[n]), encoding: 'base64' }) })).sha });
+    const t = await gh('git/trees', { method: 'POST', body: JSON.stringify({ base_tree: base.tree.sha, tree }) }); if (t.sha === base.tree.sha) throw new Error('it is the same as the version already there');
+    const c = await gh('git/commits', { method: 'POST', body: JSON.stringify({ message, tree: t.sha, parents: [ref.object.sha] }) }); await gh('git/refs/heads/main', { method: 'PATCH', body: JSON.stringify({ sha: c.sha, force: false }) });
+    if (!files['index.html']) { say('✓ Sent. It is live in a minute or two.'); return; }
+    const want = await markOf(parse(new TextDecoder().decode(files['index.html']))), t0 = Date.now();
+    while (Date.now() - t0 < 300e3) { say('✓ Sent. Waiting for it to go live… ' + Math.round((Date.now() - t0) / 1000) + ' s. You can carry on working.'); await new Promise(r => setTimeout(r, 8000));
+      try { if (await markOf(parse((await live()).html)) === want) { say('✓ It is live.'); lastCheck = 0; await check(); return; } } catch (e) {} }
+    say('Sent, but not live yet. Tap "Get the latest version" in a few minutes.'); }
+  // reads the new page's code without running it
+  async function broken(html) { const d = parse(html), imp = d.querySelector('script[type=importmap]'); if (imp) try { JSON.parse(imp.textContent); } catch (e) { return 'the import map is broken'; }
+    for (const s of d.querySelectorAll('script:not([src])')) { const ty = s.type || '';
+      if (!ty || ty === 'text/javascript') { try { new Function(s.textContent); } catch (e) { return (s.id || 'a script') + ': ' + why(e); } }
+      else if (ty === 'module') { const u = URL.createObjectURL(new Blob(['throw new Error("castle-read-ok");\n' + s.textContent], { type: 'text/javascript' })); try { await import(u); } catch (e) { if (e instanceof SyntaxError) return 'the main script: ' + why(e); } finally { URL.revokeObjectURL(u); } } }
+    return ''; }
+  async function unzip(ab) { const dv = new DataView(ab), u = new Uint8Array(ab), out = {}; let p = u.length - 22; while (p >= 0 && dv.getUint32(p, true) !== 0x06054b50) p--; if (p < 0) throw new Error('that .zip cannot be read');
+    const n = dv.getUint16(p + 10, true); let q = dv.getUint32(p + 16, true);
+    for (let i = 0; i < n; i++) { const m = dv.getUint16(q + 10, true), size = dv.getUint32(q + 20, true), nl = dv.getUint16(q + 28, true), lo = dv.getUint32(q + 42, true), name = new TextDecoder().decode(u.subarray(q + 46, q + 46 + nl)), at = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true), raw = u.slice(at, at + size);
+      if (!/\/$|^__MACOSX/.test(name)) out[name] = m === 0 ? raw : new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+      q += 46 + nl + dv.getUint16(q + 30, true) + dv.getUint16(q + 32, true); } return out; }
+  const KNOWN = /^(index\.html|sw\.js|manifest\.webmanifest|icon-(180|192|512)\.png)$/;
+  $('upFile').addEventListener('change', async e => { const list = [...e.target.files], box = $('upReady'); e.target.value = ''; box.hidden = true; if (!list.length) return; up('Checking the file…');
+    try { const got = {}, skip = [], put = (n, u) => { const b = n.split('/').pop().replace(/ ?\(\d+\)(?=\.)/, ''), k = /\.html?$/i.test(b) ? 'index.html' : b; if (KNOWN.test(k) && !(k in got)) got[k] = u; else skip.push(n); };
+      for (const f of list) { const ab = await f.arrayBuffer(); if (/\.zip$/i.test(f.name)) { const z = await unzip(ab); Object.keys(z).sort((a, b) => /(^|\/)index\.html$/i.test(b) - /(^|\/)index\.html$/i.test(a) || a.length - b.length).forEach(n => put(n, z[n])); } else put(f.name, new Uint8Array(ab)); }
+      if (!Object.keys(got).length) throw new Error('there is no index.html in it');
+      let size = ''; if (got['index.html']) { const t = new TextDecoder().decode(got['index.html']); if (!whole(t)) throw new Error('that is not a complete copy of this app'); const bad = await broken(t); if (bad) throw new Error('the code has an error, so the app would not open (' + bad + ')');
+        const l = await live().catch(() => null), k = x => Math.round(x / 1024) + ' KB'; size = k(got['index.html'].length) + (l ? ', the one live now is ' + k(new Blob([l.html]).size) : ''); if (l && await markOf(parse(l.html)) === await markOf(parse(t))) size += '. The code is the same as the live one'; }
+      if (got['sw.js']) { try { new Function(new TextDecoder().decode(got['sw.js'])); } catch (x) { throw new Error('sw.js has an error (' + why(x) + ')'); } }
+      up(''); box.textContent = ''; box.append(el('div', '', '✓ Checked: ' + Object.keys(got).join(', ') + (size ? ' (' + size + ')' : '') + '.' + (skip.length ? ' Left out: ' + skip.slice(0, 4).join(', ') + '.' : '')), el('div', 'pmnote', 'It replaces the live app on all your devices. If the file came from an older copy, changes made since then are lost from the app, and you can bring them back from Version history.'));
+      const row = el('div', 'pmbtns'); row.append(B('⬆ Put it live', async () => { box.hidden = true; try { await publish(got, 'Upload from the app: ' + Object.keys(got).join(', '), up); } catch (x) { up('✗ Not uploaded: ' + why(x) + '.'); box.hidden = false; } }), B('Cancel', () => { box.hidden = true; }, 'pmbtn pmbtn-x')); box.append(row); box.hidden = false;
+    } catch (x) { up('✗ ' + why(x) + '. Nothing was uploaded.'); } });
+  const LC = 'castle-versions';
+  async function verRows() { const ol = $('verRows'); let list = null, note = ''; ol.textContent = ''; ol.append(el('li', '', 'Loading…'));
+    try { list = (await gh('commits?path=index.html&sha=main&per_page=40')).map(c => ({ sha: c.sha, at: c.commit.committer.date, t: c.commit.message.split('\n')[0] })); localStorage.setItem(LC, JSON.stringify(list)); }
+    catch (e) { try { list = JSON.parse(localStorage.getItem(LC) || 'null'); } catch (x) {} note = (offline() ? 'No internet' : 'GitHub did not answer (' + why(e) + ')') + (list ? ': this is the list from last time.' : '.'); }
+    ol.textContent = ''; if (note) ol.append(el('li', '', note));
+    (list || []).forEach((c, i) => { const li = el('li'), t = el('span'); t.append(el('b', '', when(c.at)), c.t); li.append(t);
+      if (i) li.append(B('Go back to this', b => twice(b, 'Tap again: all devices', async () => { try { ver('Getting that version…'); const r = await fetch('https://raw.githubusercontent.com/' + REPO + '/' + c.sha + '/index.html'); if (!r.ok) throw new Error('GitHub answered ' + r.status); const html = await r.text(); if (!whole(html)) throw new Error('that version is not complete');
+        if (!/id="verRows"/.test(html)) throw new Error('it is from before this Settings page, so you could not come back from it. Ask Claude to do it');
+        await publish({ 'index.html': new TextEncoder().encode(html) }, 'Go back to the version of ' + when(c.at) + ' (' + c.sha.slice(0, 7) + ')', ver); if ($('verList').open) verRows(); } catch (e) { ver('✗ Nothing changed: ' + why(e) + '.'); } }))); else li.append(el('span', 'pmnote', 'Latest')); ol.append(li); }); }
+  $('verList').addEventListener('toggle', () => { if ($('verList').open) verRows(); });
+
+  // ===== offline copy: the page and the 3D and PDF tools, kept by sw.js. Anything missing is fetched again whenever there is signal
+  const LIBS = ['three@0.160.0/build/three.module.js', 'three@0.160.0/examples/jsm/controls/OrbitControls.js', 'three@0.160.0/examples/jsm/renderers/CSS2DRenderer.js', 'pdf-lib@1.17.1/dist/pdf-lib.min.js'].map(x => 'https://cdn.jsdelivr.net/npm/' + x);
+  async function offCheck() { const say = sayIn('offState'); if (!window.caches || !navigator.serviceWorker || !web) { say('This browser cannot keep the app for use with no internet.'); return; }
+    const reg = await Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(r, 15000))]); if (!reg) { say('The copy for no internet is not saved yet. Open the app once more with internet.'); return; }
+    const name = (await caches.keys()).filter(k => /^castle-v/.test(k)).pop(), c = name && await caches.open(name), need = [PAGE, ...LIBS]; let miss = 0;
+    for (const u of need) { if (c && await c.match(u)) continue; try { if (!c || offline()) throw 0; await c.add(u); } catch (e) { miss++; } }
+    say(miss ? '⚠ Not ready for no internet yet: ' + (need.length - miss) + ' of ' + need.length + ' parts saved. Keep the app open with internet for a minute.' : '✓ Ready to work with no internet.'); }
+  if ('serviceWorker' in navigator && web && !/google/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});
+  setTimeout(() => offCheck().catch(() => {}), 5000); addEventListener('online', () => setTimeout(() => offCheck().catch(() => {}), 3000));
+  window.__castleDbg = { state, putState, takeSnap, check, getLatest, broken, markOf };
 })();
 
 // ---- Checklist support: count for the status dot + plan rows for the spreadsheet
@@ -4369,6 +4582,7 @@ window.__dbg = { camera, controls, items, EV, NOTES, openEv, closeEv, buildPdf, 
     EDITS[id] = doc; persist(); applyEdits(); refresh(skipBar);
     try { if (window.__planStore) window.__planStore.collection('planedits').doc(key(id)).set(doc).catch(() => {}); } catch (e) {}
   }
+  window.__planEdits = { get: () => EDITS, put: list => { list.forEach(e => { EDITS[e.id] = e; }); persist(); applyEdits(); refresh(); if (window.__planStore) list.forEach(e => window.__planStore.collection('planedits').doc(key(e.id)).set(e).catch(() => {})); } };
   // ---- sync (same db as the ticks: offline queue, newest wins, history in the sheet's Log tab)
   window.__planConnect = db => {
     window.__planStore = db;
@@ -4795,10 +5009,12 @@ button.chk[hidden],.olist li.allrow[hidden]{display:none!important}
 button.chk.sub:disabled{cursor:default;opacity:1}body:not(.mode-plan) button.chk.sub{min-height:0;padding:3px 9px;font-size:.72rem}
 button.chk.sub.old{background:#b45309!important;border-color:#b45309!important}
 html body #pmSteps .olist li button.chk{width:auto;height:auto;min-width:0;min-height:36px;margin:0;padding:0 12px;border:1.5px solid var(--line);border-radius:99px;background:var(--panel);color:var(--muted);font:700 .8rem var(--font-body);white-space:nowrap}
-html body.mode-plan #pmSteps .olist li[data-mid]{flex-wrap:wrap!important;row-gap:8px}
-html body.mode-plan #pmSteps .olist li[data-mid] .it{flex:1 1 100%}html body.mode-plan #pmSteps .olist li[data-mid] .q{margin-right:auto}
+/* shopping rows, Work and Plan: the name has its own line, always at least as wide as the row minus the tick box; quantity and buttons go under it */
+html body #pmSteps .olist li[data-mid]:not(.medit){flex-wrap:wrap!important;row-gap:8px}
+html body #pmSteps .olist li[data-mid]:not(.medit) .it{flex:1 1 0;min-width:calc(100% - 44px)}html body #pmSteps .olist li[data-mid]:not(.medit) .q{margin:0 auto 0 32px;white-space:normal}
+html body.mode-plan #pmSteps .olist li[data-mid]:not(.medit) .q{margin-left:0}
 html body #pmSteps .olist li.allrow{justify-content:flex-end}
-.parts,.part{display:block}.part{display:flex;align-items:flex-start;gap:10px;margin-top:10px}.part .ptx{flex:1;min-width:0}.part button.chk{flex:none;margin:0}
+.parts,.part{display:block}.part{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px 10px;margin-top:10px}.part .ptx{flex:1 1 100%;min-width:0}.part button.chk{flex:none;margin:0}
 #matT button.chk{margin:6px 0 2px 8px}#pmTools .tx button.chk{float:right;margin:0 0 4px 10px}html body.mode-plan #pmTools .onsite.todo{display:none!important}
 ol.steps li button.chk{float:right;margin:0 0 6px 10px}ol.steps li::after{content:"";display:block;clear:both}
 #detail button.suball,#termBody button.suball{margin:0 0 8px}
