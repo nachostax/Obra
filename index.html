@@ -3111,8 +3111,46 @@ function earlyBlocks(d) {   // unfinished steps from earlier days that today's s
 }
 function dayWarn(d) { return earlyBlocks(d).size > 0; }
 function el(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+// Plan mode: a jump from a shopping item (or any link to a step) remembers where you were, and a button takes you back there
+const cameFrom = []; let lastTap = null;
+document.addEventListener('click', e => { lastTap = { el: e.target, at: Date.now() }; }, true);
+const shutDrawer = () => { const dr = document.getElementById('drawer'); if (dr && !dr.hidden) document.getElementById('drawerX').click(); };
+function rememberPlace(to) {
+  if (!window.__editMode) return;
+  const t = lastTap && Date.now() - lastTap.at < 1000 && lastTap.el.isConnected ? lastTap.el : null, dr = document.getElementById('drawer'), sel = document.querySelector('#pmSteps>li.esel');
+  const row = t && t.closest('[data-mid],#pmTools>li[data-id]'), li = t && t.closest('#pmSteps>li[data-id]'), p = { day: buildDay, drawer: !!(dr && !dr.hidden), mid: row && row.dataset.mid || '', tool: row && !row.dataset.mid ? row.dataset.id : '', step: li ? li.dataset.id : '', open: document.body.classList.contains('exopen') && sel ? sel.dataset.id : '', scroll: [] };
+  if (p.step === to && !p.drawer) return;
+  for (let e = t; e; e = e.parentElement) if (e.scrollTop > 0) p.scroll.push([e, e.scrollTop]);
+  cameFrom.push(p); if (cameFrom.length > 20) cameFrom.shift(); backBtn();
+}
+const placeName = p => p.drawer ? 'the materials list' : p.step || p.open ? 'step ' + (p.step || p.open) : p.tool ? 'the tools of day ' + p.day : 'day ' + p.day;
+function goBackPlace() {
+  const p = cameFrom.pop(); if (!p) return;
+  shutDrawer(); if (document.body.classList.contains('exopen')) { window.__planClose(); window.__clearSel3d(); window.__clearFocus(); }
+  userMoved = true; setDay(p.day); if (p.open && STEP[p.open]) window.__planOpen(p.open);
+  if (p.drawer) document.getElementById('menuBtn').click();
+  backBtn();
+  setTimeout(() => {
+    p.scroll.forEach(([e, y]) => { if (e.isConnected) e.scrollTop = y; });
+    const q = x => CSS.escape(x), to = p.open ? null : p.drawer ? document.querySelector(`#matT [data-mid="${q(p.mid)}"]`) : p.mid ? document.querySelector(`#pmSteps>li[data-id="${q(p.step)}"] [data-mid="${q(p.mid)}"]`) : p.tool ? document.querySelector(`#pmTools>li[data-id="${q(p.tool)}"]`) : p.step ? document.querySelector(`#pmSteps>li[data-id="${q(p.step)}"]`) : null;
+    if (to) { to.scrollIntoView({ block: 'center' }); to.classList.add('flash'); setTimeout(() => to.classList.remove('flash'), 1600); }
+  }, 60);
+}
+function backBtn() {
+  let b = document.getElementById('jumpBack'); const p = cameFrom[cameFrom.length - 1];
+  if (!b) { b = el('div'); b.id = 'jumpBack'; const g = el('button', 'jbgo'), x = el('button', 'jbx', '×'); g.type = x.type = 'button'; x.setAttribute('aria-label', 'Hide the back button');
+    g.addEventListener('click', goBackPlace); x.addEventListener('click', () => { cameFrom.length = 0; backBtn(); }); b.append(g, x); document.body.append(b);
+    const put = () => { if (!b.hidden) placeBack(); }; addEventListener('resize', put); addEventListener('scroll', put, true); new MutationObserver(() => { if (!window.__editMode && cameFrom.length) { cameFrom.length = 0; backBtn(); } setTimeout(put, 80); }).observe(document.body, { attributes: true, attributeFilter: ['class'] }); }
+  b.hidden = !p; document.body.classList.toggle('hasback', !!p); if (!p) return;
+  b.firstChild.textContent = '‹ Back to ' + placeName(p); placeBack();
+}
+function placeBack() {   // over the task list, just above the bottom bar
+  const b = document.getElementById('jumpBack'), c = document.getElementById('taskcol').getBoundingClientRect(), a = document.getElementById('actbar').getBoundingClientRect(), vis = c.width > 200 && c.left < innerWidth;
+  b.style.left = (vis ? Math.max(0, c.left) : 0) + 14 + 'px'; b.style.width = (vis ? Math.min(c.width, innerWidth) : innerWidth) - 28 + 'px';
+  b.style.bottom = (a.height && a.top < innerHeight && a.top > innerHeight / 2 ? innerHeight - a.top : 4) + 8 + 'px';
+}
 function jump(id) {
-  const st = STEP[id]; if (!st) return;
+  const st = STEP[id]; if (!st) return; rememberPlace(id); shutDrawer();
   userMoved = true; if (window.__pickStep) window.__pickStep(id); setDay(st.day);
   const li = document.querySelector(`#pmSteps li[data-id="${CSS.escape(id)}"]`);
   if (li) { li.scrollIntoView({ block: 'center' }); li.classList.add('flash'); setTimeout(() => li.classList.remove('flash'), 1600); }
@@ -3514,7 +3552,7 @@ function renderMats() {
   const tb = document.querySelector('#matT tbody'); tb.textContent = ''; let shop = '';
   for (const m of PLAN.mats) {
     if (m.shop + m.when !== shop) { shop = m.shop + m.when; const tr = el('tr'); const th = el('th', '', m.shop + ' · ' + (m.when || 'home delivery')); th.colSpan = 3; th.style.textAlign = 'left'; th.style.paddingTop = '12px'; tr.append(th); tb.append(tr); }
-    const tr = el('tr'); const td0 = el('td'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = isDone(m.id); cb.setAttribute('aria-label', 'Arrived: ' + m.item); cb.addEventListener('change', () => setTick(m.id, cb.checked)); td0.append(cb);
+    const tr = el('tr'); tr.dataset.mid = m.id; const td0 = el('td'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = isDone(m.id); cb.setAttribute('aria-label', 'Arrived: ' + m.item); cb.addEventListener('change', () => setTick(m.id, cb.checked)); td0.append(cb);
     const td1 = el('td'); td1.append(matItemEl(m));
     if (m.extra) td1.append(el('span', 'xtra', 'NOT IN A BASKET: ADD WHEN ORDERING'));
     const tdq = el('td', '', String(m.qty)); const ps2 = priceSpan(m); if (ps2) tdq.append(' · ', ps2); if (!isDone('x.' + m.id)) td1.append(subBtn(m.id)); tr.append(td0, td1, tdq); tb.append(tr);
@@ -4632,6 +4670,7 @@ window.__showEl = (it, fly) => { const i = tour.indexOf(it.lab), offSite = (it.k
     [() => !$('lbPop').hidden, () => $('lbX').click()], [() => !$('termPop').hidden, closeTerm], [() => !$('evPop').hidden, closeEv],
     [() => $('drawer') && !$('drawer').hidden, () => $('drawerX').click()], [() => document.querySelector('.dayjump[open]'), () => { document.querySelector('.dayjump').open = false; }],
     [() => document.body.classList.contains('exopen'), () => { if (window.__planClose) window.__planClose(); window.__clearSel3d(); window.__clearFocus(); }]];
+  shut.splice(shut.length - 1, 0, [() => cameFrom.length > 0, goBackPlace]);   // after a jump, Back returns to where you were
   const top = () => shut.find(x => x[0]()); let mine = false, skip = false, raf = 0;
   const sync = () => { raf = 0; const o = !!top(); if (o && !mine) { mine = true; history.pushState({ castle: 1 }, ''); } else if (!o && mine) { mine = false; skip = true; history.back(); } };
   addEventListener('popstate', () => { if (skip) { skip = false; return; } if (!mine) return; mine = false; const o = top(); if (o) o[1](); setTimeout(sync, 0); });
@@ -4727,6 +4766,11 @@ html body.mode-plan #pmSteps>li[data-id][data-id].now>.sid{grid-column:1/-1}
 /* Plan mode has one mark per step, "seen and agreed", at the top right; the "done" circle is for Work mode */
 html body.mode-plan #pmSteps>li[data-id]>input[type=checkbox],html body.mode-plan #pmTools>li>input[type=checkbox]{display:none!important}
 .mode-plan .sid button.chk{margin-left:auto;order:9}
+html body #pmSteps .olist li button.term{display:inline;width:auto;height:auto;min-width:0;min-height:0;padding:0;border:0;border-bottom:1px dotted currentColor;border-radius:0;background:none;color:inherit;font:inherit}
+#jumpBack{position:fixed;z-index:860;display:flex;box-sizing:border-box;gap:1px;border-radius:14px;overflow:hidden;box-shadow:0 6px 20px rgba(20,23,26,.3)}#jumpBack[hidden]{display:none}
+#jumpBack button{min-height:48px;border:0;background:var(--accent);color:#fff;font:700 1rem var(--font-body);cursor:pointer}#jumpBack .jbgo{flex:1;padding:0 14px;text-align:left}#jumpBack .jbx{width:50px;font-size:1.3rem}
+body.hasback.mode-plan #flow{padding-bottom:70px}body.hasback.mode-plan #explain.open{padding-bottom:76px!important}
+.olist li.flash,#matT tr.flash{outline:3px solid var(--accent);outline-offset:-2px;border-radius:8px}
 /* substeps: shopping items, tools, numbered parts and wiring steps */
 button.chk[hidden],.olist li.allrow[hidden]{display:none!important}
 button.chk.sub:disabled{cursor:default;opacity:1}body:not(.mode-plan) button.chk.sub{min-height:0;padding:3px 9px;font-size:.72rem}
