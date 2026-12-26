@@ -2271,6 +2271,7 @@ function setSw1(v, fromDb) {
   try { renderPM(); } catch (e) {}
 }
 try { const v = localStorage.getItem('castle-sw1'); if (v === 'A' || v === 'B') { sw1Mode = v; sw1Chosen = v; } } catch (e) {}
+const jobChk = (tag, n) => { const id = jobIds(tag)[n]; return id ? subBtn(id).outerHTML : ''; }, jobAll = tag => { const ids = jobIds(tag); return ids.length > 1 ? allBtn(ids).outerHTML : ''; };
 function jobHTML(tag, info) {
   const j = (sw1Mode === 'B' && JOBS_B[tag]) || JOBS[tag];
   if (!j) return '';
@@ -2278,7 +2279,7 @@ function jobHTML(tag, info) {
   const vers = ['JB-H', 'SW1', 'EL/HL', 'LR-G', 'SW-L'].includes(tag) ? `<p class="vers"><b>Version ${sw1Mode}</b>: ${sw1Mode === 'A' ? 'ONE cable behind SW1 (switch cable, no neutral)' : 'TWO+ cables behind SW1, blues joined (supply loops through the switch)'}. Change with "SW1 wiring found" above.</p>` : '';
   const note = j.note ? `<p class="vers">${j.note}</p>` : '';
   const toggle = ['JB-H', 'SW1', 'EL/HL', 'LR-G', 'SW-L'].includes(tag) ? `<div class="sw1box"><span>SW1 wiring found:</span><button data-sw1="A" aria-pressed="${sw1Mode === 'A'}">A · one cable</button><button data-sw1="B" aria-pressed="${sw1Mode === 'B'}">B · two+ cables</button></div>` : '';
-  return toggle + vers + note + `<h3>Wiring</h3><ol class="steps">${j.steps.map(x => `<li>${x}</li>`).join('')}</ol>` +
+  return toggle + vers + note + `<h3>Wiring</h3>${jobAll(tag)}<ol class="steps">${j.steps.map((x, n) => `<li>${jobChk(tag, n)}${x}</li>`).join('')}</ol>` +
     `<h3>Before the work (as the house is now)</h3>${wiring(j.before)}<h3>After the work</h3>${wiring(j.after)}${legend}` + dgxHTML(tag, info);
 }
 
@@ -3118,7 +3119,55 @@ function jump(id) {
 // ================= CHECKED: "I have gone through this step and I am happy with it". Set in Plan mode, kept apart from done, saved on the phone and in Drive (collection 'checks').
 const CHK = {}, LSC = 'castle-checks';   // step id -> {id, ok, at, h}; h = fingerprint of the text that was checked
 try { Object.assign(CHK, JSON.parse(localStorage.getItem(LSC) || '{}')); } catch (e) {}
-const textMark = id => { const t = STEP[id] ? String(STEP[id].t).replace(/\s+/g, ' ').trim() : ''; let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+// Besides the steps, every substep can be checked: shopping items ('m.…'), tools ('t…'), numbered parts of a step ('p.<step>.<n>') and the wiring steps of a diagram card ('j.<card>.<version>.<n>')
+const matOf = id => PLAN.mats.find(m => m.id === id), toolById = id => { for (const d of PLAN.days) for (const t of d.tools || []) if (t.id === id) return t; return null; };
+function chkText(id) {
+  if (STEP[id]) return STEP[id].t;
+  let m = /^p\.(.+)\.(\d+)$/.exec(id); if (m && STEP[m[1]]) return (stepParts(stepText(STEP[m[1]])) || { parts: [] }).parts[m[2] - 1] || '';
+  m = /^j\.(.+)\.([AB])\.(\d+)$/.exec(id); if (m) { const j = (m[2] === 'B' && JOBS_B[m[1]]) || JOBS[m[1]]; return j && j.steps[m[3] - 1] || ''; }
+  m = matOf(id); if (m) return m.item + ' ×' + m.qty;
+  m = toolById(id); return m ? m.t : '';
+}
+// "… 1) … 2) … 3) …" or "TEST 1 … TEST 2 …" inside one step: the text before the first number, then each part
+function stepParts(t) {
+  for (const mk of [n => n + ') ', n => 'TEST ' + n + ', ']) { const at = []; let from = 0;
+    for (let n = 1; ; n++) { const i = t.indexOf(' ' + mk(n), from); if (i < 0) break; at.push(i + 1); from = i + 1; }
+    if (at.length > 1) return { intro: t.slice(0, at[0]).trim(), parts: at.map((a, i) => t.slice(a, at[i + 1]).trim()) }; }
+  return null;
+}
+const partIds = st => (stepParts(stepText(st)) || { parts: [] }).parts.map((x, i) => 'p.' + st.id + '.' + (i + 1));
+// the wiring steps of one card. Cards that share the same steps (a light and its box) share the checks too
+let JOBKEY = null;
+function jobIds(tag) {
+  const v = sw1Mode === 'B' && JOBS_B[tag] ? 'B' : 'A', j = v === 'B' ? JOBS_B[tag] : JOBS[tag]; if (!j || !j.steps) return [];
+  if (!JOBKEY) { JOBKEY = new Map(); for (const o of [JOBS, JOBS_B]) for (const k in o) if (o[k] && o[k].steps && !JOBKEY.has(o[k].steps)) JOBKEY.set(o[k].steps, k); }
+  return j.steps.map((x, i) => 'j.' + (JOBKEY.get(j.steps) || tag) + '.' + v + '.' + (i + 1));
+}
+let ELTAG = null;   // part of the model -> its diagram card
+const tagOfEl = e => { if (!ELTAG) { ELTAG = {}; for (const it of items) { const i = it.lab && it.lab.userData && it.lab.userData.info; if (i && i.tag) ELTAG[elKey(it)] = i.tag; } } return ELTAG[e]; };
+const wiringIds = st => [...new Set((st.els || []).flatMap(e => { const t = tagOfEl(e); return t ? jobIds(t) : []; }))];
+const matIds = (st, mode) => PLAN.mats.filter(m => (mode ? m[mode] === st.id : m.order === st.id || m.recv === st.id) && !isDone('x.' + m.id)).map(m => m.id);
+const daySubs = d => { const day = DAYSTEPS[d] || { steps: [] }; return [...new Set([...day.steps.flatMap(st => [...partIds(st), ...matIds(st), ...wiringIds(st)]), ...(day.tools || []).map(t => t.id)])]; };
+const subName = id => /^m\.|^u\./.test(id) ? 'Item' : /^j\./.test(id) ? 'Wiring step' : /^p\./.test(id) ? 'Part' : 'Tool';
+function paintSub(b) {
+  const id = b.dataset.chk, ok = isChecked(id), old = checkOld(id), plan = !!window.__editMode;
+  b.className = 'chk sub' + (ok ? ' on' : '') + (ok && old ? ' old' : ''); b.disabled = !plan; b.hidden = !plan && !ok;
+  b.textContent = plan ? (ok ? (old ? 'Changed: check again' : '✓ Checked') : 'Check') : '✓ Approved'; b.setAttribute('aria-pressed', String(ok));
+  b.setAttribute('aria-label', subName(id) + ' “' + String(chkText(id)).replace(/<[^>]+>/g, '').slice(0, 80) + '”' + (ok ? (plan ? ' is checked. Tap to ' + (old ? 'check the new text' : 'undo') : ' is approved') : ': mark as checked'));
+}
+function subBtn(id) { const b = el('button', 'chk sub'); b.type = 'button'; b.dataset.chk = id; paintSub(b); return b; }
+const paintSubs = () => { document.querySelectorAll('button[data-chk]').forEach(paintSub); document.querySelectorAll('button[data-chkall]').forEach(paintAll); };
+// the button over a list: checks every row in it, with Undo
+function paintAll(b) { const ids = JSON.parse(b.dataset.chkall), n = ids.filter(isChecked).length, all = n === ids.length; b.hidden = !window.__editMode; b.className = 'chk suball' + (all ? ' on' : ''); b.textContent = all ? '✓ All ' + n + ' checked' : `Check all · ${n} of ${ids.length}`; b.setAttribute('aria-pressed', String(all)); }
+function allBtn(ids) { const b = el('button', 'chk suball'); b.type = 'button'; b.dataset.chkall = JSON.stringify(ids); paintAll(b); return b; }
+function toggleAll(ids, what) { const was = ids.filter(isChecked), on = was.length !== ids.length, ch = on ? ids.filter(x => !isChecked(x)) : was;
+  setChecks(ch, on); snack(ch.length + ' ' + what + (on ? ' checked.' : ' no longer checked.'), 'Undo', () => setChecks(ch, !on), 8000); }
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('button[data-chk],button[data-chkall]'); if (!b) return; ev.preventDefault(); ev.stopPropagation(); if (!window.__editMode) return;
+  if (b.dataset.chkall) toggleAll(JSON.parse(b.dataset.chkall), 'substeps'); else { const id = b.dataset.chk; setChecks([id], checkOld(id) || !isChecked(id)); }
+}, true);
+new MutationObserver(paintSubs).observe(document.body, { attributes: true, attributeFilter: ['class'] });   // Plan <-> Work
+const textMark = id => { const t = String(chkText(id) || '').replace(/\s+/g, ' ').trim(); let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
 const isChecked = id => !!(CHK[id] && CHK[id].ok);
 const checkOld = id => isChecked(id) && !!CHK[id].h && CHK[id].h !== textMark(id);   // still checked, but the wording is different now
 const checkedIn = d => (DAYSTEPS[d] || { steps: [] }).steps.filter(st => isChecked(st.id)).length;
@@ -3126,7 +3175,7 @@ function saveChecks() { try { localStorage.setItem(LSC, JSON.stringify(CHK)); } 
 function setChecks(ids, on, marks) {
   const at = new Date().toISOString(), list = [...new Set(ids)];
   for (const id of list) CHK[id] = { id, ok: on, at, h: on ? (marks && marks[id]) || textMark(id) : '' };
-  saveChecks(); flushTyping(); renderPM();
+  saveChecks(); flushTyping(); renderPM(); paintSubs();
   if (store && list.length) sendChecks(list).catch(() => {});
 }
 function sendChecks(ids) { const col = store.collection('checks'), items = ids.map(id => ({ id: key(id), data: CHK[id] })); return col.setMany ? col.setMany(items) : Promise.all(items.map(x => col.doc(x.id).set(x.data))); }
@@ -3137,8 +3186,14 @@ function connectChecks(db) {
     for (const ch of snap.docChanges()) { const v = ch.doc.data(); if (!v || !v.id || ch.type === 'removed') continue; seen.add(v.id);
       const mine = CHK[v.id]; if (mine && String(mine.at || '') > String(v.at || '')) up.push(v.id); else CHK[v.id] = { id: v.id, ok: !!v.ok, at: v.at || '', h: v.h || '' }; }
     if (first) { first = false; for (const id in CHK) if (!seen.has(id)) up.push(id); }
-    saveChecks(); softPM(); if (up.length) sendChecks(up).catch(() => {});
+    saveChecks(); softPM(); paintSubs(); if (up.length) sendChecks(up).catch(() => {});
   }, () => {});
+}
+function partsUI(st) {   // a step with numbered parts: one line and one Check per part
+  const p = stepParts(stepText(st)); if (!p) return linkify(stepText(st));
+  const w = el('span', 'parts'); if (p.intro) w.append(linkify(p.intro));
+  p.parts.forEach((t, i) => { const r = el('span', 'part'), x = el('span', 'ptx'); x.append(linkify(t)); r.append(x, subBtn('p.' + st.id + '.' + (i + 1))); w.append(r); });
+  return w;
 }
 function checkUI(st, sid) {   // Plan mode: one small button. Work mode: a quiet green mark, only when it is checked
   const ok = isChecked(st.id), old = checkOld(st.id);
@@ -3308,7 +3363,7 @@ function renderPM() {
   const strip = document.getElementById('dstrip'); strip.textContent = '';
   for (let k = 0; k <= 16; k++) {
     const b = el('button', '', String(k));
-    if (total0(k) && checkedIn(k) === total0(k)) b.classList.add('chkd');
+    if (total0(k) && checkedIn(k) === total0(k) && daySubs(k).every(isChecked)) b.classList.add('chkd');
     if (isDone(dayDoneId(k))) b.classList.add('done'); else if (dayWarn(k) && k <= cd) b.classList.add('warn');
     if (k === cd) b.classList.add('cur'); if (k === d) b.classList.add('sel');
     b.title = 'Day ' + k + (isDone(dayDoneId(k)) ? ' · complete' : k === cd ? ' · you are here' : '');
@@ -3347,7 +3402,7 @@ function renderPM() {
   for (const st of day.steps) {
     const [li] = ckItem(st.id, stepText(st));
     const sid = el('span', 'sid'); if (st.crit) sid.append(el('span', 'crit', '● ')); sid.append(st.id); checkUI(st, sid);
-    const tx = el('span', 'tx'); tx.append(window.__penOn && window.__editText ? window.__editText(st) : linkify(stepText(st)));
+    const tx = el('span', 'tx'); tx.append(window.__penOn && window.__editText ? window.__editText(st) : partsUI(st));
     if (st.id === '1.06') {
       const c = el('span', 'sw1pick'); c.append(el('b', '', sw1Chosen ? `Found: version ${sw1Chosen}. ` : 'What did you find behind SW1? '));
       for (const [v, lab] of [['A', 'A · ONE cable'], ['B', 'B · TWO or more']]) { const bt = el('button', '', lab); bt.type = 'button'; bt.dataset.sw1 = v; bt.setAttribute('aria-pressed', sw1Chosen === v); c.append(bt); }
@@ -3389,14 +3444,16 @@ function renderPM() {
       det.open = !!openOrders[key2]; det.addEventListener('toggle', () => { openOrders[key2] = det.open; });
       const lab = mode === 'order' ? 'Items to order' : 'Items to check off';
       det.append(el('summary', '', (omats.length ? `${lab}: ${got.length}/${live.length} ${mode === 'order' ? 'in the order' : 'here'}` : 'Items to order: none yet') + (omats.length > live.length ? ` · ${omats.length - live.length} removed` : '')));
+      if (window.__editMode && live.length) det.querySelector('summary').textContent = `${mode === 'order' ? 'Items to order' : 'Items to check off'}: ${live.filter(m => isChecked(m.id)).length} of ${live.length} checked`;
       const ol = el('ul');
+      if (live.length > 1) { const r = el('li', 'allrow'); r.append(allBtn(live.map(m => m.id))); r.hidden = !window.__editMode; ol.append(r); }
       for (const m of omats) {
         const gone = isDone('x.' + m.id), li2 = el('li', gone ? 'gone' : (isDone(pre + m.id) ? 'ok' : '')); li2.dataset.mid = m.id;
         const cb = el('input'); cb.type = 'checkbox'; cb.checked = isDone(pre + m.id); cb.disabled = gone; cb.setAttribute('aria-label', (mode === 'order' ? 'In the order: ' : 'Here: ') + m.item);
         cb.addEventListener('change', () => setTick(pre + m.id, cb.checked));
         const it = matItemEl(m, 'it');
         if (m.extra && mode === 'order') it.append(el('span', 'nb', 'not in a basket yet'));
-        const qs = el('span', 'q', '×' + m.qty); const ps = priceSpan(m); if (ps) { qs.append(' · ', ps); } li2.append(cb, it, qs); try { const mm = matMeasText(m); if (mm) it.append(el('span', 'nb meas', mm)); } catch (e) {}
+        const qs = el('span', 'q', '×' + m.qty); const ps = priceSpan(m); if (ps) { qs.append(' · ', ps); } li2.append(cb, it, qs); if (!gone) li2.append(subBtn(m.id)); try { const mm = matMeasText(m); if (mm) it.append(el('span', 'nb meas', mm)); } catch (e) {}
         if (mode === 'order') { const xb = el('button', '', gone ? '↺' : '✕'); xb.type = 'button'; xb.title = gone ? 'Put it back on the list' : 'Not needed: remove from this order';
           xb.setAttribute('aria-label', (gone ? 'Restore ' : 'Remove ') + m.item); xb.addEventListener('click', () => setTick('x.' + m.id, !gone)); li2.append(xb); }
         else if (gone) it.append(el('span', 'nb', 'removed from the order'));
@@ -3407,6 +3464,7 @@ function renderPM() {
       if (window.__penOn && window.__editMatAdd) window.__editMatAdd(ol, st.id, mode, omats);
       det.append(ol); tx.append(det);
     }
+    if (window.__editMode) { const w = wiringIds(st); if (w.length) tx.append(el('span', 'need soft wcount', `Wiring steps in the diagram: ${w.filter(isChecked).length} of ${w.length} checked. Tap the card to open them.`)); }
     if (typeof stepExtras === 'function') stepExtras(st, tx); try { stepNotesUI(st, tx); } catch (e) { console.error(e); }
     { let shop = PLAN.mats.some(m => m.order === st.id || m.recv === st.id); try { if (!shop && MARKS[st.id] && MARKS[st.id][0] === 'cart') shop = true; } catch (e) {} if (shop) li.classList.add('shop'); }
     li.append(sid, tx, eb); ul.append(li);
@@ -3417,7 +3475,7 @@ function renderPM() {
   for (const t of day.tools) {
     const [li] = ckItem(t.id, t.t, 'tools'); const tx = el('span', 'tx', window.__penOn && window.__editToolText ? '' : t.t); if (window.__penOn && window.__editToolText) tx.append(window.__editToolText(t));
     if (t.for && t.for.length) { const n = el('span', 'need soft forsteps', 'for '); t.for.forEach((x, i) => { const bt = el('button', isDone(x) ? 'okstep' : '', x); bt.title = STEP[x] ? STEP[x].t : ''; bt.addEventListener('click', () => jump(x)); n.append(i ? ', ' : '', bt); }); tx.append(n); }
-    li.append(tx); tl.append(li);
+    li.append(tx); if (t.id) tx.prepend(subBtn(t.id)); tl.append(li);
     if (window.__editMode && window.__editTool) window.__editTool(t, tl, li);
   }
   if (window.__penOn && window.__editToolFoot) window.__editToolFoot(tl, d);
@@ -3428,10 +3486,10 @@ function renderPM() {
   if (!pc) { pc = el('div'); pc.id = 'planChk'; ul.before(pc); }
   pc.textContent = '';
   if (window.__editMode) {
-    stat.append(`${nc} of ${total} checked. `);
-    if (total) { const b = el('button', 'chk' + (nc === total ? ' on' : ''), nc === total ? '✓ Day checked' : 'Check whole day'); b.type = 'button'; b.id = 'chkDay'; b.setAttribute('aria-pressed', String(nc === total));
-      b.addEventListener('click', () => { const ids = day.steps.map(x => x.id), was = ids.filter(isChecked), on = nc !== total, ch = on ? ids.filter(x => !isChecked(x)) : was;
-        setChecks(ch, on); snack(on ? ch.length + ' steps checked.' : 'Day ' + d + ' is no longer checked.', 'Undo', () => setChecks(ch, !on), 8000); }); pc.append(el('span', '', `${nc} of ${total} checked`), b); }
+    const subs = daySubs(d), ns = subs.filter(isChecked).length, full = nc === total && ns === subs.length, line = `${nc} of ${total} steps` + (subs.length ? ` and ${ns} of ${subs.length} substeps` : '') + ' checked';
+    stat.append(line + '. ');
+    if (total) { const b = el('button', 'chk' + (full ? ' on' : ''), full ? '✓ Day checked' : 'Check whole day'); b.type = 'button'; b.id = 'chkDay'; b.title = 'Every step, shopping item, tool and wiring step of this day'; b.setAttribute('aria-pressed', String(full));
+      b.addEventListener('click', () => toggleAll([...day.steps.map(x => x.id), ...subs], 'steps and substeps')); pc.append(el('span', '', line), b); }
   } else stat.append(`${done}/${total} steps ticked` + (nc ? ` · ${nc} checked. ` : '. '));
   if (blocks.size && !window.__editMode) stat.append(el('b', 'w', `⚠ ${blocks.size} earlier step${blocks.size > 1 ? 's' : ''} missing. `));
   const a = el('a', '', 'Open the checklist ↓'); a.href = '#pm'; stat.append(a);
@@ -3458,7 +3516,7 @@ function renderMats() {
     const tr = el('tr'); const td0 = el('td'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = isDone(m.id); cb.setAttribute('aria-label', 'Arrived: ' + m.item); cb.addEventListener('change', () => setTick(m.id, cb.checked)); td0.append(cb);
     const td1 = el('td'); td1.append(matItemEl(m));
     if (m.extra) td1.append(el('span', 'xtra', 'NOT IN A BASKET: ADD WHEN ORDERING'));
-    const tdq = el('td', '', String(m.qty)); const ps2 = priceSpan(m); if (ps2) tdq.append(' · ', ps2); tr.append(td0, td1, tdq); tb.append(tr);
+    const tdq = el('td', '', String(m.qty)); const ps2 = priceSpan(m); if (ps2) tdq.append(' · ', ps2); if (!isDone('x.' + m.id)) td1.append(subBtn(m.id)); tr.append(td0, td1, tdq); tb.append(tr);
   }
   { const tr = el('tr'); const th = el('th', '', 'Total (priced items only)'); th.colSpan = 2; th.style.textAlign = 'right'; th.style.paddingTop = '12px'; const td = el('td'); td.append(Object.assign(el('span', 'pr'), { textContent: gbp(totalOf(PLAN.mats)) })); td.style.paddingTop = '12px'; td.style.fontWeight = '700'; tr.append(th, td); tb.append(tr); }
 }
@@ -4666,6 +4724,18 @@ html body.mode-plan #pmSteps>li[data-id][data-id].now>.sid{grid-column:1/-1}
 /* Plan mode has one mark per step, "seen and agreed", at the top right; the "done" circle is for Work mode */
 html body.mode-plan #pmSteps>li[data-id]>input[type=checkbox],html body.mode-plan #pmTools>li>input[type=checkbox]{display:none!important}
 .mode-plan .sid button.chk{margin-left:auto;order:9}
+/* substeps: shopping items, tools, numbered parts and wiring steps */
+button.chk[hidden],.olist li.allrow[hidden]{display:none!important}
+button.chk.sub:disabled{cursor:default;opacity:1}body:not(.mode-plan) button.chk.sub{min-height:0;padding:3px 9px;font-size:.72rem}
+button.chk.sub.old{background:#b45309!important;border-color:#b45309!important}
+html body #pmSteps .olist li button.chk{width:auto;height:auto;min-width:0;min-height:36px;margin:0;padding:0 12px;border:1.5px solid var(--line);border-radius:99px;background:var(--panel);color:var(--muted);font:700 .8rem var(--font-body);white-space:nowrap}
+html body.mode-plan #pmSteps .olist li[data-mid]{flex-wrap:wrap!important;row-gap:8px}
+html body.mode-plan #pmSteps .olist li[data-mid] .it{flex:1 1 100%}html body.mode-plan #pmSteps .olist li[data-mid] .q{margin-right:auto}
+html body #pmSteps .olist li.allrow{justify-content:flex-end}
+.parts,.part{display:block}.part{display:flex;align-items:flex-start;gap:10px;margin-top:10px}.part .ptx{flex:1;min-width:0}.part button.chk{flex:none;margin:0}
+#matT button.chk{margin:6px 0 2px 8px}#pmTools .tx button.chk{float:right;margin:0 0 4px 10px}html body.mode-plan #pmTools .onsite.todo{display:none!important}
+ol.steps li button.chk{float:right;margin:0 0 6px 10px}ol.steps li::after{content:"";display:block;clear:both}
+#detail button.suball,#termBody button.suball{margin:0 0 8px}
 /* the round dot means "done on site" (set in Work mode): shown only once it is done, and in words */
 html body.mode-plan .sid .onsite.todo{display:none!important}
 html body.mode-plan .sid .onsite:not(.todo)::after{content:"Done";position:static;width:auto;height:auto;border:0;transform:none;font:700 .72rem var(--font-body);letter-spacing:0;color:#fff}
