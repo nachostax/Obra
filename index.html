@@ -772,7 +772,10 @@ button.mitem{all:unset;cursor:pointer;color:inherit;text-decoration:underline do
 .jbwrap{display:block;margin:8px 0}
 details.names{margin:4px 0 8px;font-size:.8rem}details.names summary{cursor:pointer;color:var(--accent)}details.names{max-width:270px;padding:4px 8px}details.names p{margin:4px 0;line-height:1.35}
 .parts{white-space:pre-line}
-#findBtn{position:fixed;right:10px;top:calc(env(safe-area-inset-top,0px) + 8px);z-index:900;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--panel);font-size:1.2rem;cursor:pointer}#findDlg{width:min(560px,94vw);max-height:80vh;margin:8px auto auto;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--fg)}.findbar{display:flex;gap:8px;position:sticky;top:-10px;background:var(--panel);padding:4px 0}.findbar input{flex:1;min-width:0;font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--fg)}.findbar button{border:0;background:none;color:var(--fg);font-size:1.1rem}.findlist button{display:block;width:100%;text-align:left;font:inherit;color:var(--fg);background:none;border:0;border-bottom:1px solid var(--line);padding:9px 2px;cursor:pointer}.findlist span{display:block;font-size:.82rem;opacity:.75}
+#findBtn{position:fixed;left:10px;top:calc(env(safe-area-inset-top,0px) + 132px);z-index:900;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--panel);font-size:1.2rem;cursor:pointer}#findDlg{width:min(560px,94vw);max-height:80vh;margin:8px auto auto;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--fg)}.findbar{display:flex;gap:8px;position:sticky;top:-10px;background:var(--panel);padding:4px 0}.findbar input{flex:1;min-width:0;font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--fg)}.findbar button{border:0;background:none;color:var(--fg);font-size:1.1rem}.findlist button{display:block;width:100%;text-align:left;font:inherit;color:var(--fg);background:none;border:0;border-bottom:1px solid var(--line);padding:9px 2px;cursor:pointer}.findlist span{display:block;font-size:.82rem;opacity:.75}
+#actbar #aPen{position:absolute;right:12px;bottom:calc(100% + 6px);width:auto;height:auto;font:600 .8rem var(--font-body);padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--fg);box-shadow:var(--sh)}#actbar #aPen[hidden]{display:none}
+#exChk{display:block;position:sticky;bottom:0;z-index:5;width:100%;flex:0 0 auto;margin-top:12px;padding:14px;border:0;border-radius:12px;background:var(--accent,#1b55c9);color:#fff;font:700 1.15rem var(--font-body);cursor:pointer;box-shadow:0 -6px 14px rgba(0,0,0,.12)}#exChk.on{background:var(--panel);color:var(--fg);border:1px solid var(--line)}#exChk[hidden]{display:none}
+html body.mode-plan #actbar #aGo:not(.undo):not(.pen){background:var(--accent,#1b55c9);color:#fff}
 </style>
 <style id="skin">
 :root{--workc:#ffd400;--planc:#1d6fe8;--ink:#14171a;--navy:#0a1f44;--tb:calc(96px + env(safe-area-inset-top,0px))}
@@ -1253,7 +1256,19 @@ function apply() {
   flow.classList.toggle('hidedone', !showDone);
   const armed = now && window.__armed === now.dataset.id;
   const g = $('#aGo'), plan = document.body.classList.contains('mode-plan'), pen = !!window.__penOn;
-  if (plan) { g.className = 'pen' + (pen ? ' on' : ''); g.removeAttribute('data-id'); g.innerHTML = '<b>' + CastleIcon.svg(pen ? 'check' : 'pencil', 22) + (pen ? ' Done editing' : ' Edit text') + '</b><small>' + (pen ? 'Tap any text to change it' : 'Tap a card to see its diagram') + '</small>'; }
+  if (plan && selId) L.forEach(l => l.classList.toggle('esel', l.dataset.id === selId));
+  const sel = plan && !pen ? L.find(l => l.dataset.id === selId) : null, chk = sel && sel.querySelector('.sid button.chk:not(.rs):not(.sub):not(.suball)');
+  let pb = document.getElementById('aPen');
+  if (!pb) { pb = mk('button', '', '✎ Edit text'); pb.type = 'button'; pb.id = 'aPen'; pb.onclick = () => { window.__setPen && window.__setPen(!window.__penOn); queue(); }; document.getElementById('actbar').prepend(pb); }
+  pb.hidden = !chk;
+  let xb = document.getElementById('exChk');
+  if (!xb) { xb = mk('button', ''); xb.type = 'button'; xb.id = 'exChk'; xb.onclick = e => { e.stopPropagation(); $('#aGo').onclick(); }; explain.append(xb); }
+  xb.hidden = !chk;
+  if (chk) { const done = chk.getAttribute('aria-pressed') === 'true'; xb.className = done ? 'on' : ''; xb.textContent = done ? '↩ Checked · tap to undo' : '✓ Mark as checked · step ' + sel.dataset.id; if (explain.lastElementChild !== xb) explain.append(xb); }
+  if (chk) { const on = chk.getAttribute('aria-pressed') === 'true', left = L.filter(l => { const c = l.querySelector('.sid button.chk:not(.rs):not(.sub):not(.suball)'); return c && c.getAttribute('aria-pressed') !== 'true'; }).length;
+    g.className = on ? 'undo' : ''; g.dataset.id = sel.dataset.id;
+    g.innerHTML = (on ? '<b>↩ Checked · tap to undo</b>' : '<b>✓ Mark as checked</b>') + '<small>Checking step ' + sel.dataset.id + ' · ' + left + ' left to check today</small>'; }
+  else if (plan) { g.className = 'pen' + (pen ? ' on' : ''); g.removeAttribute('data-id'); g.innerHTML = '<b>' + CastleIcon.svg(pen ? 'check' : 'pencil', 22) + (pen ? ' Done editing' : ' Edit text') + '</b><small>' + (pen ? 'Tap any text to change it' : 'Tap a card to see its diagram') + '</small>'; }
   else if (now) { const d = now.classList.contains('done'); g.className = d ? 'undo' : armed ? 'armed' : ''; g.dataset.id = now.dataset.id;
     g.innerHTML = armed && !d ? '<b>⚠ Tap again to mark it anyway</b><small>Not ticked yet: ' + window.__armedWhy + '</small>' : d ? '<b>↩ Done · tap to undo</b><small>Step ' + now.dataset.id + '</small>' : '<b>✓ Mark complete</b><small>Step ' + now.dataset.id + ' · ' + left + ' more after this</small>'; }
   else { const n = +$('#day').value; g.className = ''; g.removeAttribute('data-id');
@@ -1266,7 +1281,10 @@ new MutationObserver(queue).observe($('#pmSteps'), { childList: true });
 addEventListener('load', () => { lastId = null; apply(); if (innerWidth < 900) { const h = $('.ovhead'); if (h) h.click(); } });
 let goAt = 0;
 $('#aGo').onclick = () => { if (Date.now() - goAt < 700) return; goAt = Date.now();   // a double tap must not tick the next step too
-  if (document.body.classList.contains('mode-plan')) { window.__setPen && window.__setPen(!window.__penOn); return; } const now = $('#pmSteps > li.now');
+  if (document.body.classList.contains('mode-plan')) {
+    const li = !window.__penOn && selId && $('#pmSteps > li[data-id="' + CSS.escape(selId) + '"]'), c = li && li.querySelector('.sid button.chk:not(.rs):not(.sub):not(.suball)');
+    if (!c) { window.__setPen && window.__setPen(!window.__penOn); queue(); return; }
+    const was = c.getAttribute('aria-pressed') === 'true'; c.click(); setTimeout(() => { if (!was) pstep(1); queue(); }, 250); return; } const now = $('#pmSteps > li.now');
   if (now) { const was = now.classList.contains('done'), id = now.dataset.id; pick = id; $(':scope > input', now).click(); if (!was && window.__armed !== id) pick = null; if (window.__armed === id) apply(); }
   else { const dd = $('#dayDone'); if (!dd.checked) dd.click(); $('#dayNext').click(); pick = null; } };
 window.__pickStep = id => { pick = id; queue(); };   // jumping to a step makes it the current one, so Mark complete ticks the step you are looking at
@@ -1274,11 +1292,12 @@ addEventListener('castle-armed', () => queue());
 const step = dir => { const L = lis(), i = L.findIndex(l => l.classList.contains('now')), j = Math.max(0, Math.min(L.length - 1, (i < 0 ? L.length : i) + dir)); if (L[j]) { pick = L[j].dataset.id; apply(); } };
 $('#aBack').onclick = () => document.body.classList.contains('mode-plan') ? pstep(-1) : step(-1); $('#aSkip').onclick = () => document.body.classList.contains('mode-plan') ? pstep(1) : step(1);
 // ---- plan mode: tap a card = open its full explanation + light up its part of the model
-let openId = null; const exTx = $('.extx', explain), exId = $('.exid', explain);
-function planClose() { openId = null; explain.classList.remove('open', 'tall', 'peek'); if (document.body.classList.contains('exopen')) document.body.classList.remove('exopen'); $$('#pmSteps > li.esel').forEach(l => l.classList.remove('esel')); }
+let openId = null, selId = null; const exTx = $('.extx', explain), exId = $('.exid', explain);
+function planClose() { openId = null; selId = null; queue(); explain.classList.remove('open', 'tall', 'peek'); if (document.body.classList.contains('exopen')) document.body.classList.remove('exopen'); $$('#pmSteps > li.esel').forEach(l => l.classList.remove('esel')); }
 const menuTop = () => { const m = document.querySelector('.main'), t = $('#taskcol'); if (m) m.scrollTop = 0; if (t) t.scrollTop = 0; };
 function planOpen(id) {
   const li = $('#pmSteps > li[data-id="' + CSS.escape(id) + '"]'); if (!li) return;
+  selId = id; queue();
   const parts = window.__focusStep ? window.__focusStep(id) : [];
   $$('#pmSteps > li').forEach(x => x.classList.toggle('esel', x === li));
   if (!parts.length) { explain.classList.remove('open'); document.body.classList.remove('exopen'); openId = null; return; }
@@ -1291,7 +1310,7 @@ function planOpen(id) {
   $('button', chips).click(); menuTop();
 }
 function markCur(id) { $$('#detail .jtl li').forEach(l => l.classList.toggle('cur', !!l.querySelector('button[data-jump="' + id + '"]'))); }
-function pstep(dir) { const L = lis(), i = L.findIndex(l => l.dataset.id === openId), j = Math.max(0, Math.min(L.length - 1, (i < 0 ? (dir > 0 ? -1 : L.length) : i) + dir)); if (L[j]) { planOpen(L[j].dataset.id); L[j].scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }
+function pstep(dir) { const L = lis(), i = L.findIndex(l => l.dataset.id === (selId || openId)), j = Math.max(0, Math.min(L.length - 1, (i < 0 ? (dir > 0 ? -1 : L.length) : i) + dir)); if (L[j]) { planOpen(L[j].dataset.id); L[j].scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }
 window.__planOpen = planOpen; window.__planClose = planClose;
 // Plan mode: tapping a part in the 3D model (no card open) opens the panel with that part's full history + electrician diagram
 window.__planElementOpen = i => { if (!window.__editMode || openId !== null) return;
