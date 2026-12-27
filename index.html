@@ -753,7 +753,7 @@ body.planning .topbar * { color: #fff !important; }
 #pList li.pd .tx { text-decoration: line-through; }
 #pList .pck { width: 28px; height: 28px; border: 2px dashed #7c3aed; border-radius: 6px; background: transparent; color: #7c3aed; font-weight: 700; cursor: pointer; padding: 0; }
 #pList .sid { font-size: .72rem; color: var(--muted); display: block; }
-.dgx{margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}.dgx h3{margin:0 0 8px}.dgxai{margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:12px}.dgxsel{width:100%;max-width:100%;font:inherit;font-size:.88rem;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--fg);margin:6px 0}.dgxta{width:100%;box-sizing:border-box;font:.78rem/1.4 ui-monospace,monospace;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:6px}.dgxph .evgrid{margin:6px 0 10px}
+.dgx{margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}.dgx h3{margin:0 0 8px}.dgxai{margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:12px}.askai summary{cursor:pointer;font-weight:700}.dgxsel{box-sizing:border-box;width:100%;max-width:100%;font:inherit;font-size:.88rem;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--fg);margin:6px 0}.dgxta{width:100%;box-sizing:border-box;font:.78rem/1.4 ui-monospace,monospace;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:6px}.dgxph .evgrid{margin:6px 0 10px}
 a.xl{display:inline-flex;vertical-align:middle;color:var(--accent);margin-left:4px;text-decoration:none}a.xl:hover{opacity:.75}.xlico{display:block}
 button.mitem{all:unset;cursor:pointer;color:inherit;text-decoration:underline dotted;text-underline-offset:3px}html body #pmSteps .olist li .it{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}html body #pmSteps .olist li button.mitem{display:inline;width:auto;min-width:0;height:auto;padding:0;border:0;background:none;text-align:left;font:inherit}button.mitem:hover,button.mitem:focus-visible{color:var(--accent)}
 .olist .nb.use,td .nb.use{color:var(--muted);font-size:.7rem;margin-left:6px}
@@ -1103,7 +1103,7 @@ html body .topbar .ttl b{font-size:1.15rem}
     <div class="card" id="detail"></div>
   </div>
   </div>
-    <div id="lbPop" hidden><div class="lbbar"><span id="lbCap"></span><button type="button" id="lbX" class="xbtn" aria-label="Close"><svg class="cico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div><div class="lbimg"><button type="button" id="lbPrev" aria-label="Previous">‹</button><img id="lbImg" alt=""><button type="button" id="lbNext" aria-label="Next">›</button></div><p id="lbStep"></p></div>
+    <div id="lbPop" hidden><div class="lbbar"><span id="lbCap"></span><button type="button" id="lbDel" style="font:inherit;color:#fff;background:transparent;border:1px solid rgba(255,255,255,.4);border-radius:8px;padding:8px 12px">🗑 Delete</button><button type="button" id="lbX" class="xbtn" aria-label="Close"><svg class="cico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div><div class="lbimg"><button type="button" id="lbPrev" aria-label="Previous">‹</button><img id="lbImg" alt=""><button type="button" id="lbNext" aria-label="Next">›</button></div><p id="lbStep"></p></div>
     <div id="evPop" hidden><div class="termcard evcard" role="dialog" aria-modal="true" aria-label="Photos and notes"><button type="button" id="evX" class="xbtn" aria-label="Close"><svg class="cico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button><h2 id="evTitle"></h2><p class="pmnote" id="evStepText"></p><div id="evReq"></div><div id="evRefs"></div><div class="evgrid" id="evGrid"></div><div class="evbtns"><label class="pmbtn filebtn">📷 Take or add photos<input type="file" accept="image/*" multiple id="evPhotos"></label><label class="pmbtn filebtn">📄 Add a PDF<input type="file" accept="application/pdf" multiple id="evPdf"></label></div><h3>Note</h3><textarea id="evNote" rows="4" placeholder="What you did, readings, anything that changed on site…"></textarea><div class="evbtns"><button type="button" class="pmbtn" id="evSaveNote">Save note</button><span class="pmnote" id="evMsg" role="status"></span></div></div></div>
     <div id="termPop" hidden><div class="termcard" role="dialog" aria-modal="true" aria-label="Description"><button type="button" id="termX" aria-label="Close"><svg class="cico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button><div id="termBody"></div><button type="button" id="termShow" class="pmbtn">Show it in the 3D model</button></div></div>
     <div class="card" id="pm">
@@ -3387,7 +3387,7 @@ function snack(text, label, fn, ms) {
   snackEl.hidden = false; clearTimeout(snackT); snackT = setTimeout(() => { snackEl.hidden = true; }, ms || 5000);
 }
 // never rebuild the list under a box you are typing in: wait until you leave it
-const typingIn = () => { const a = document.activeElement; return a && a.matches && a.matches('.stepnotes input, .stepnotes textarea') ? a : null; };
+const typingIn = () => { const a = document.activeElement; return a && a.matches && a.matches('.stepnotes input, .stepnotes textarea, .askai textarea') ? a : null; };
 let softWait = false;
 function softPM() { if (typingIn()) { softWait = true; return; } softWait = false; renderPM(); }
 function flushTyping() { const a = typingIn(); if (a) a.blur(); }
@@ -3607,7 +3607,7 @@ function renderPM() {
       det.append(ol); tx.append(det);
     }
     if (window.__editMode) { const w = wiringIds(st); if (w.length) tx.append(el('span', 'need soft wcount', `Wiring steps in the diagram: ${w.filter(isChecked).length} of ${w.length} checked. Tap the card to open them.`)); }
-    if (typeof stepExtras === 'function') stepExtras(st, tx); try { stepNotesUI(st, tx); } catch (e) { console.error(e); }
+    if (typeof stepExtras === 'function') stepExtras(st, tx); try { stepNotesUI(st, tx); askAiUI(st, tx); } catch (e) { console.error(e); }
     { let shop = PLAN.mats.some(m => m.order === st.id || m.recv === st.id); try { if (!shop && MARKS[st.id] && MARKS[st.id][0] === 'cart') shop = true; } catch (e) {} if (shop) li.classList.add('shop'); }
     li.append(sid, tx, eb); ul.append(li);
     if (window.__editMode && window.__editRow) window.__editRow(st, li, ul);
@@ -4044,6 +4044,33 @@ function linkNotes(ta) {   // a note with a link reads with chips; tap anywhere 
   view.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === view) { e.preventDefault(); edit(); } });
   ta.addEventListener('blur', show); show(); return view;
 }
+// ---- Ask AI on each step: newest findings + this step + the rest of the plan, for a replan (same look as the diagram cards)
+function replanPrompt(id, news) {
+  const al = x => window.aliasText ? window.aliasText(x) : x;
+  const rest = PLAN.days.filter(d => d.d >= STEP[id].day).map(d => 'DAY ' + d.d + '\n' + d.steps.filter(x => x.id !== id).map(x => x.id + (isDone(x.id) ? ' (done)' : '') + ' ' + stepText(x)).join('\n')).join('\n\n');
+  return [al('I found something new on site. Please replan around it.\n\nNEW INFORMATION:\n' + news.trim()), copyStepText(id),
+    'Tell me: 1) which steps change and their new wording, 2) what to buy, remove or move to another day, 3) what needs an electrician. Ask me if something you need is missing. Do not invent readings.', al('THE REST OF THE PLAN:\n' + rest)].join('\n\n');
+}
+function askAiUI(st, tx) {
+  const open = (window.__aiOpen = window.__aiOpen || {}), SK = 'castle-askai-' + st.id;
+  const box = el('details', 'dgxai askai'); box.open = !!open[st.id]; box.addEventListener('toggle', () => { open[st.id] = box.open; if (box.open) fill(); });
+  const news = el('textarea', 'dgxsel'); news.rows = 3; news.placeholder = 'What did you find?'; news.setAttribute('aria-label', 'New information for step ' + st.id);
+  try { news.value = localStorage.getItem(SK) || ''; } catch (e) {}
+  const out = el('textarea', 'dgxta'); out.rows = 6; out.readOnly = true; out.setAttribute('aria-label', 'Prompt');
+  const msg = el('span', 'pmnote'); msg.setAttribute('role', 'status');
+  const fill = () => { out.value = replanPrompt(st.id, news.value); };
+  news.addEventListener('input', () => { try { localStorage.setItem(SK, news.value); } catch (e) {} fill(); });
+  const go = async openIt => { if (!news.value.trim()) { msg.textContent = 'Write what you found first.'; news.focus(); return; }
+    fill(); let ok = true; const copy = navigator.clipboard ? navigator.clipboard.writeText(out.value) : Promise.reject();
+    if (openIt) window.open('https://claude.ai/new', '_blank', 'noopener');
+    try { await copy; } catch (x) { out.select(); ok = document.execCommand('copy'); }
+    msg.textContent = ok ? 'Prompt copied. Paste it in Claude and attach any photos.' : 'Could not copy. Select the text below and copy it.'; };
+  const bt = el('div', 'evbtns');
+  [['📋 Copy prompt', false], ['↗ Copy and open Claude', true]].forEach(([t, o]) => { const b = el('button', 'pmbtn', t); b.type = 'button'; b.addEventListener('click', () => go(o)); bt.append(b); });
+  box.addEventListener('click', ev => ev.stopPropagation());
+  box.append(el('summary', '', '🤖 Ask AI to replan around what has been found'), el('p', 'pmnote', 'Write the newest information. Copy the prompt, open Claude, paste it and attach any photos.'), news, bt, msg, out); tx.append(box);
+  if (box.open) fill();
+}
 function stepNotesUI(st, tx) {
   ensureLocalNotes();
   const id = st.id, defs = measDefs(), N = NOTES[id] || {}, saved = N.meas || [];
@@ -4178,6 +4205,7 @@ function openLb(list, i) { if (!list.length) return; LB = { list, i: Math.max(0,
 function closeLb() { document.getElementById('lbPop').hidden = true; LB = null; if (lbUrl) { URL.revokeObjectURL(lbUrl); lbUrl = null; } }
 async function showLb() {
   if (!LB) return; const e = LB.list[LB.i], st = STEP[e.step], img = document.getElementById('lbImg'), tok = LB.i + ':' + e.id;
+  disarmLbDel(); document.getElementById('lbDel').hidden = !(assetsApi && EV.has(e.id));
   img.src = blobUrl(e.asset); img.alt = e.caption || 'photo'; img.dataset.tok = tok;
   document.getElementById('lbCap').textContent = (LB.i + 1) + ' of ' + LB.list.length + (e.caption ? ' · ' + e.caption : '') + ' · ' + fmtT(e.at);
   document.getElementById('lbStep').textContent = st ? 'Step ' + e.step + ': ' + st.t : '';
@@ -4185,6 +4213,15 @@ async function showLb() {
   try { const b = await blobBytes(e.asset); if (img.dataset.tok !== tok) return; if (lbUrl) URL.revokeObjectURL(lbUrl); lbUrl = URL.createObjectURL(new Blob([b], { type: 'image/jpeg' })); img.src = lbUrl; } catch (err) {}
 }
 document.getElementById('lbX').addEventListener('click', closeLb);
+let lbArm = null;
+function disarmLbDel() { clearTimeout(lbArm); lbArm = null; document.getElementById('lbDel').textContent = '🗑 Delete'; }
+document.getElementById('lbDel').addEventListener('click', ev => {   // two taps, so a slip does not lose a photo
+  if (!LB) return;
+  if (!lbArm) { ev.target.textContent = 'Tap again to delete'; lbArm = setTimeout(disarmLbDel, 3000); return; }
+  disarmLbDel(); const id = LB.list[LB.i].id; LB.list = LB.list.filter(x => x.id !== id); removeEv(id);
+  if (!LB.list.length) return closeLb();
+  LB.i = Math.min(LB.i, LB.list.length - 1); showLb();
+});
 document.getElementById('lbPrev').addEventListener('click', () => { if (LB && LB.i > 0) { LB.i--; showLb(); } });
 document.getElementById('lbNext').addEventListener('click', () => { if (LB && LB.i < LB.list.length - 1) { LB.i++; showLb(); } });
 document.addEventListener('keydown', e => { if (!LB) return; if (e.key === 'Escape') { e.stopPropagation(); closeLb(); } else if (e.key === 'ArrowLeft') document.getElementById('lbPrev').click(); else if (e.key === 'ArrowRight') document.getElementById('lbNext').click(); }, true);
