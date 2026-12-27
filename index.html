@@ -753,7 +753,7 @@ body.planning .topbar * { color: #fff !important; }
 #pList li.pd .tx { text-decoration: line-through; }
 #pList .pck { width: 28px; height: 28px; border: 2px dashed #7c3aed; border-radius: 6px; background: transparent; color: #7c3aed; font-weight: 700; cursor: pointer; padding: 0; }
 #pList .sid { font-size: .72rem; color: var(--muted); display: block; }
-.dgx{margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}.dgx h3{margin:0 0 8px}.dgxai{margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:12px}.askai summary{cursor:pointer;font-weight:700}.dgxsel{box-sizing:border-box;width:100%;max-width:100%;font:inherit;font-size:.88rem;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--fg);margin:6px 0}.dgxta{width:100%;box-sizing:border-box;font:.78rem/1.4 ui-monospace,monospace;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:6px}.dgxph .evgrid{margin:6px 0 10px}
+.dgx{margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}.dgx h3{margin:0 0 8px}.dgxai{margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:12px}.askai[hidden]{display:none!important}.askbot{border:0;background:none;padding:0 6px;margin:-6px 0;font-size:1.25rem;line-height:1;cursor:pointer}#pmSteps>li.later .askbot{display:none}body.mode-plan #pmSteps>li.later .askbot{display:inline-block}.dgxsel{box-sizing:border-box;width:100%;max-width:100%;font:inherit;font-size:.88rem;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--fg);margin:6px 0}.dgxta{width:100%;box-sizing:border-box;font:.78rem/1.4 ui-monospace,monospace;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:6px}.dgxph .evgrid{margin:6px 0 10px}
 a.xl{display:inline-flex;vertical-align:middle;color:var(--accent);margin-left:4px;text-decoration:none}a.xl:hover{opacity:.75}.xlico{display:block}
 button.mitem{all:unset;cursor:pointer;color:inherit;text-decoration:underline dotted;text-underline-offset:3px}html body #pmSteps .olist li .it{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}html body #pmSteps .olist li button.mitem{display:inline;width:auto;min-width:0;height:auto;padding:0;border:0;background:none;text-align:left;font:inherit}button.mitem:hover,button.mitem:focus-visible{color:var(--accent)}
 .olist .nb.use,td .nb.use{color:var(--muted);font-size:.7rem;margin-left:6px}
@@ -3608,7 +3608,7 @@ function renderPM() {
       det.append(ol); tx.append(det);
     }
     if (window.__editMode) { const w = wiringIds(st); if (w.length) tx.append(el('span', 'need soft wcount', `Wiring steps in the diagram: ${w.filter(isChecked).length} of ${w.length} checked. Tap the card to open them.`)); }
-    if (typeof stepExtras === 'function') stepExtras(st, tx); try { stepNotesUI(st, tx); askAiUI(st, tx); } catch (e) { console.error(e); }
+    if (typeof stepExtras === 'function') stepExtras(st, tx); try { stepNotesUI(st, tx); askAiUI(st, tx, sid); } catch (e) { console.error(e); }
     { let shop = PLAN.mats.some(m => m.order === st.id || m.recv === st.id); try { if (!shop && MARKS[st.id] && MARKS[st.id][0] === 'cart') shop = true; } catch (e) {} if (shop) li.classList.add('shop'); }
     li.append(sid, tx, eb); ul.append(li);
     if (window.__editMode && window.__editRow) window.__editRow(st, li, ul);
@@ -4052,9 +4052,11 @@ function replanPrompt(id, news) {
   return [al('I found something new on site. Please replan around it.\n\nNEW INFORMATION:\n' + news.trim()), copyStepText(id),
     'Tell me: 1) which steps change and their new wording, 2) what to buy, remove or move to another day, 3) what needs an electrician. Ask me if something you need is missing. Do not invent readings.', al('THE REST OF THE PLAN:\n' + rest)].join('\n\n');
 }
-function askAiUI(st, tx) {
+function askAiUI(st, tx, sid) {
   const open = (window.__aiOpen = window.__aiOpen || {}), SK = 'castle-askai-' + st.id;
-  const box = el('details', 'dgxai askai'); box.open = !!open[st.id]; box.addEventListener('toggle', () => { open[st.id] = box.open; if (box.open) fill(); });
+  const box = el('div', 'dgxai askai'); box.hidden = !open[st.id];
+  const bot = el('button', 'askbot', '🤖'); bot.type = 'button'; bot.title = 'Ask AI to replan'; bot.setAttribute('aria-label', bot.title); bot.setAttribute('aria-expanded', !box.hidden);
+  bot.addEventListener('click', ev => { ev.stopPropagation(); box.hidden = !box.hidden; open[st.id] = !box.hidden; bot.setAttribute('aria-expanded', !box.hidden); if (!box.hidden) { fill(); news.focus(); } }); sid.append(bot);
   const news = el('textarea', 'dgxsel'); news.rows = 3; news.placeholder = 'What did you find?'; news.setAttribute('aria-label', 'New information for step ' + st.id);
   try { news.value = localStorage.getItem(SK) || ''; } catch (e) {}
   const out = el('textarea', 'dgxta'); out.rows = 6; out.readOnly = true; out.setAttribute('aria-label', 'Prompt');
@@ -4069,8 +4071,8 @@ function askAiUI(st, tx) {
   const bt = el('div', 'evbtns');
   [['📋 Copy prompt', false], ['↗ Copy and open Claude', true]].forEach(([t, o]) => { const b = el('button', 'pmbtn', t); b.type = 'button'; b.addEventListener('click', () => go(o)); bt.append(b); });
   box.addEventListener('click', ev => ev.stopPropagation());
-  box.append(el('summary', '', '🤖 Ask AI to replan around what has been found'), el('p', 'pmnote', 'Write the newest information. Copy the prompt, open Claude, paste it and attach any photos.'), news, bt, msg, out); tx.append(box);
-  if (box.open) fill();
+  box.append(el('b', '', 'Ask AI to replan around what has been found'), el('p', 'pmnote', 'Write the newest information. Copy the prompt, open Claude, paste it and attach any photos.'), news, bt, msg, out); tx.append(box);
+  if (!box.hidden) fill();
 }
 function stepNotesUI(st, tx) {
   ensureLocalNotes();
