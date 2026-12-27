@@ -5408,3 +5408,17 @@ if (document.readyState === 'complete') go(); else addEventListener('load', go);
 })();
 </script>
 
+<style id="selectable">
+/* text can be selected and copied everywhere except the 3D view, sliders and icons */
+body,body *{-webkit-user-select:text!important;user-select:text!important}
+#stage,#stage *,svg,input[type=range],input[type=checkbox]{-webkit-user-select:none!important;user-select:none!important}
+p,li,td,th,h1,h2,h3,h4,.tx,.mitem,.olist span,.olist b{cursor:text}
+</style>
+<script>
+/* finishing a drag over a link or button must not also press it */
+(function(){var x=0,y=0;
+addEventListener('pointerdown',function(e){x=e.clientX;y=e.clientY;},true);
+addEventListener('click',function(e){var s=getSelection();if(!e.detail||s.isCollapsed||!String(s).trim())return;
+ if(Math.abs(e.clientX-x)+Math.abs(e.clientY-y)<6&&e.detail<2)return;
+ if(e.target.closest&&s.containsNode(e.target.closest('button,a,label,li')||e.target,true)){e.preventDefault();e.stopImmediatePropagation();}},true);})();
+</script>
