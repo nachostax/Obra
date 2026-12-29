@@ -260,8 +260,7 @@
       const x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.setAttribute('aria-label', 'Close'); x.style.cssText = 'margin-left:10px;min-width:36px;min-height:36px;border:0;border-radius:8px;background:rgba(255,255,255,.2);color:#fff;font:inherit'; x.onclick = () => { bar.style.display = 'none'; }; bar.append(x); }
     clearTimeout(toast.t); toast.t = setTimeout(() => { bar.style.display = 'none'; }, link ? 15000 : 4000);
   }
-  const downloads = { save: async ({ filename, data }) => { toast('☁ Saving the PDF to Drive…'); const url = await run('savePdf', filename, await toB64(data)); toast('✓ PDF saved in Drive › PDF exports.', url); try { window.open(url, '_blank'); } catch (e) {} } };
-  const api = CONNECTED ? { db, assets, downloads } : { db, assets };
+  const api = { db, assets };
   window.claude = { use: async n => api[n] || null };
 })();
 </script>
@@ -847,7 +846,7 @@ body.mode-plan #modeBar{border-bottom-color:var(--planc)}
 .pmbtn,.pmbtns button{background:var(--workc);color:#111;border:0;border-radius:8px;font-weight:800}.pmbtn-x{background:#fff!important;color:#b91c1c!important;border:1px solid #b91c1c!important}
 input[type=checkbox]{accent-color:#111}
 ul.ck>li{border-radius:10px}ul.ck>li.now{box-shadow:inset 4px 0 0 var(--workc)}body.mode-plan ul.ck>li.now{box-shadow:none}
-body.mode-plan .ck input[type=checkbox],body.mode-plan #markAll,body.mode-plan #markPrev,body.mode-plan #markNone,body.mode-plan #dayDoneL,body.mode-plan #pmBanner{display:none!important}
+body.mode-plan .ck input[type=checkbox],body.mode-plan #bulkDays,body.mode-plan #pmBanner{display:none!important}
 .onsite{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:10px;font:700 .68rem var(--font-body);vertical-align:middle}.onsite.ok{background:#dcfce7;color:#14532d}.onsite.todo{background:#e6edf7;color:#27415f}
 .jtl{margin:10px 0;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--panel)}.jtl ol{list-style:none;margin:8px 0 0;padding:0;border-left:3px solid var(--line)}
 .jtl li{padding:4px 0 8px 12px;position:relative;font-size:.85rem}.jtl li::before{content:"";position:absolute;left:-8px;top:8px;width:13px;height:13px;border-radius:50%;background:var(--line);border:2px solid var(--panel)}
@@ -1187,7 +1186,7 @@ html body .topbar .ttl b{font-size:1.15rem}
     <div id="evPop" hidden><div class="termcard evcard" role="dialog" aria-modal="true" aria-label="Photos and notes"><button type="button" id="evX" class="xbtn" aria-label="Close"><svg class="cico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button><h2 id="evTitle"></h2><p class="pmnote" id="evStepText"></p><div id="evReq"></div><div id="evRefs"></div><div class="evgrid" id="evGrid"></div><div class="evbtns"><label class="pmbtn filebtn">📷 Take or add photos<input type="file" accept="image/*" multiple id="evPhotos"></label><label class="pmbtn filebtn">📄 Add a PDF<input type="file" accept="application/pdf" multiple id="evPdf"></label></div><h3>Note</h3><textarea id="evNote" rows="4" placeholder="What you did, readings, anything that changed on site…"></textarea><div class="evbtns"><button type="button" class="pmbtn" id="evSaveNote">Save note</button><span class="pmnote" id="evMsg" role="status"></span></div></div></div>
     <div id="termPop" hidden><div class="termcard" role="dialog" aria-modal="true" aria-label="Description"><button type="button" id="termX" aria-label="Close"><svg class="cico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button><button type="button" id="termShow" class="pmbtn">Show it in the 3D model</button><div id="termBody"></div></div></div>
     <div class="card" id="pm">
-      <div class="pmhead"><h2 id="pmTitle">Day</h2><div class="pmbtns"><button type="button" id="markPrev" class="pmbtn">✓ Mark all previous days complete</button><button type="button" id="markAll" class="pmbtn">✓ Mark everything complete</button><button type="button" id="markNone" class="pmbtn pmbtn-x">✗ Mark all incomplete</button><label class="daydone" id="dayDoneL"><input type="checkbox" id="dayDone"> Day complete</label></div></div>
+      <div class="pmhead"><h2 id="pmTitle">Day</h2><div class="pmbtns"><div class="bulkrow"><b>Done, the whole plan</b><button type="button" id="markAll" class="pmbtn">✓ Mark all done</button><button type="button" id="markNone" class="pmbtn pmbtn-x">✗ Mark all not done</button></div><div class="bulkrow"><b>Checked, the whole plan</b><button type="button" id="chkAll" class="pmbtn pmbtn-c">✓ Check everything</button><button type="button" id="chkNone" class="pmbtn pmbtn-x">✗ Uncheck everything</button></div><div class="bulkrow" id="bulkDays"><b>By day</b><button type="button" id="markPrev" class="pmbtn">✓ Mark all previous days complete</button><label class="daydone" id="dayDoneL"><input type="checkbox" id="dayDone"> Day complete</label></div></div></div>
       <div id="pmBanner"></div>
       <div class="pmcols">
         <div><h3>Steps <span class="pmnote">(<span class="crit">●</span> = critical: later steps depend on it)</span></h3><ul class="ck" id="pmSteps"></ul></div>
@@ -4644,24 +4643,28 @@ document.getElementById('markPrev').addEventListener('click', e => {
   for (const m of PLAN.mats) ids.push(m.id);
   bulkTick(e.currentTarget, ids, 'Mark all previous days complete');
 });
-document.getElementById('markAll').addEventListener('click', e => {
-  const ids = [];
-  for (const dd of PLAN.days) { for (const st of dd.steps) ids.push(st.id); for (const t of dd.tools || []) if (t && t.id) ids.push(t.id); ids.push(dayDoneId(dd.d)); }
-  for (const m of PLAN.mats) ids.push(m.id);
-  bulkTick(e.currentTarget, ids, 'Mark everything complete');
-});
-let noneArm = null;   // two taps instead of confirm(): popups are blocked inside the artifact viewer
-document.getElementById('markNone').addEventListener('click', e => {
-  const btn = e.currentTarget, n = Object.keys(ticks).length;
-  if (!n) { saveNote('Nothing is ticked.'); return; }
-  if (!noneArm) {
-    btn.textContent = '⚠ Tap again to untick all ' + n; btn.classList.add('armed');
-    noneArm = setTimeout(() => { noneArm = null; btn.textContent = '✗ Mark all incomplete'; btn.classList.remove('armed'); }, 4000);
-    return;
-  }
-  clearTimeout(noneArm); noneArm = null; btn.textContent = '✗ Mark all incomplete'; btn.classList.remove('armed');
-  const was = Object.keys(ticks); setMany(was, false); snack(was.length + ' unticked.', 'Undo', () => setMany(was, true), 12000);
-});
+// Menu > tick in bulk, over the whole plan and in both modes: all done / all not done, all checked / all unchecked. Two taps each (popups are blocked inside the artifact viewer), a saved copy before, and an Undo that puts back exactly what was there
+// Not touched: shopping items taken off the list ('x.' ticks), and things marked Research, which stay open
+const allDays = () => PLAN.days.map(d => DAYSTEPS[d.d] || d), liveMats = () => PLAN.mats.filter(m => !isDone('x.' + m.id) && !notNeeded('x.' + m.id));
+const allTickIds = () => [...new Set([...allDays().flatMap((day, i) => [...needed(day.steps).map(st => st.id), ...(day.tools || []).map(t => t.id), dayDoneId(PLAN.days[i].d)]), ...liveMats().flatMap(m => m.order ? ['o.' + m.id, m.id] : [m.id])])].filter(Boolean);
+const allCheckIds = () => [...new Set([...PLAN.days.flatMap(d => [...needed((DAYSTEPS[d.d] || d).steps).map(st => st.id), ...daySubs(d.d)]), ...liveMats().map(m => m.id)])];
+function twoTaps(id, find, none, ask, go) {
+  const btn = document.getElementById(id), label = btn.textContent; let arm = null;
+  const rest = () => { clearTimeout(arm); arm = null; btn.textContent = label; btn.classList.remove('armed'); };
+  btn.addEventListener('click', () => { const list = find(); if (!list.length) { rest(); snack(none()); return; }
+    if (!arm) { btn.textContent = ask + ' ' + list.length; btn.classList.add('armed'); arm = setTimeout(rest, 5000); return; }
+    rest(); go(list); });
+}
+function tickAgain(was) { const at = new Date().toISOString(), ids = Object.keys(was); for (const id of ids) { putTick(id, true, at); if (was[id]) { onAt[id] = was[id]; tickAt[id] = was[id]; } } saveTicks(); renderPM(); placeAll(); if (store && ids.length) sendTicks(ids).catch(() => {}); }   // ticked again with the day each one was really done
+twoTaps('markAll', () => allTickIds().filter(id => !isDone(id)), () => 'Everything is already marked done.', '⚠ Tap again: mark done', list => {
+  const had = new Set(Object.keys(ticks)); setMany(list, true, true); const fresh = Object.keys(ticks).filter(id => !had.has(id)); snack(list.length + ' marked done.', 'Undo', () => setMany(fresh, false, true), 15000); });
+twoTaps('markNone', () => Object.keys(ticks).filter(id => !/^x\./.test(id)), () => 'Nothing is marked done.', '⚠ Tap again: mark not done', list => {
+  const was = {}; list.forEach(id => { was[id] = tickAt[id] || ''; }); setMany(list, false, true); snack(list.length + ' marked not done.', 'Undo', () => tickAgain(was), 15000); });
+const openRes = () => allCheckIds().filter(isResearch).length, resLine = () => { const n = openRes(); return n ? ' ' + n + ' marked Research ' + (n === 1 ? 'stays' : 'stay') + ' open.' : ''; };
+twoTaps('chkAll', () => allCheckIds().filter(id => !isResearch(id) && (!isChecked(id) || checkOld(id))), () => 'Everything is already checked.' + resLine(), '⚠ Tap again: check', list => {
+  const old = {}; list.filter(isChecked).forEach(id => { old[id] = CHK[id].h; }); const fresh = list.filter(id => !(id in old));
+  setChecks(list, true); snack(list.length + ' checked.' + resLine(), 'Undo', () => { setChecks(fresh, false); const o = Object.keys(old); if (o.length) setChecks(o, true, old); }, 15000); });
+twoTaps('chkNone', () => Object.keys(CHK).filter(isChecked), () => 'Nothing is checked.', '⚠ Tap again: uncheck', list => uncheck(list, list.length + ' no longer checked.' + resLine()));
 // a tick made before tap times were kept: before the works start, and always later than what Drive holds
 function oldTapTime(after) { const t = Math.min(Date.now(), Date.parse('2026-12-31T22:00:00Z')); return new Date(Math.max(t, after ? Date.parse(after) + 1000 : 0) || t).toISOString(); }
 function sendTicks(ids) {
@@ -5102,7 +5105,7 @@ function stepNotesUI(st, tx) {
     cp.textContent = '✓ Copied (with notes)'; setTimeout(() => { cp.textContent = '📋 Copy for Claude'; }, 2200); });
   bt.append(add, cp); det.append(rows, ta, linkNotes(ta), bt); tx.append(det);
 }
-// ---- Plan mode: every decision in one text file (checked, marked Research, notes and measurements), in the order of the plan
+// ---- Plan mode: every decision in one PDF (checked, marked Research, notes and measurements), in the order of the plan
 // Plan text shows the step numbers on screen; what Nacho typed is copied as it is, never renumbered
 function planDecisions() {
   flushTyping(); try { flushEvNote(); } catch (e) {} ensureLocalNotes();
@@ -5142,17 +5145,63 @@ function planDecisions() {
   L.push('', '=== DAY BY DAY ===', ...body);
   return { text: L.join('\n') + '\n', checked: nS + nI, research: res.length, notes: nN };
 }
+// ---- every export is saved on this device, connected to Drive or not, with or without internet
+// A link with "download" does it everywhere except in the iPhone app opened from the Home Screen (it opens a preview you cannot leave) and in other iPhone browsers: there the share sheet does it ("Save to Files").
+// Returns 'saved', 'cancelled' or 'tap' (the iPhone wants a new tap because making the file took too long: a button is shown)
+const DEV_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
+async function saveFile(name, blob) {
+  if (dlApi) { await dlApi.save({ filename: name, data: blob }); return 'saved'; }
+  if (DEV_IOS && (navigator.standalone || /CriOS|FxiOS|EdgiOS|OPiOS|GSA\//.test(navigator.userAgent)) && navigator.canShare) {
+    const file = new File([blob], name, { type: blob.type.split(';')[0] });
+    if (navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return 'saved'; }
+      catch (e) { if (e && e.name === 'AbortError') return 'cancelled'; }
+      const again = () => navigator.share({ files: [file] }).then(() => snack('File saved.'), e => { if (e && e.name !== 'AbortError') snack('Could not save the file (' + (e.message || e.name) + ').'); });
+      snack('The file is ready.', '⬇ Save it', again, 120000); return 'tap';
+    }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); return 'saved';
+}
+window.__castleSaveFile = saveFile;
+// the decisions as a PDF. Same lines as the text; what Nacho typed is never renumbered, only signs the PDF font lacks are spelled out
+async function decisionsPdf(txt) {
+  const { PDFDocument, StandardFonts, rgb } = await loadPdfLib(), doc = await PDFDocument.create(); doc.setTitle('7 Castle Road - My plan decisions');
+  const f = await doc.embedFont(StandardFonts.Helvetica), fb = await doc.embedFont(StandardFonts.HelveticaBold), has = new Set(f.getCharacterSet());
+  const SIGN = { '▸': '·', '→': '->', '←': '<-', '↔': '<->', '≥': '>=', '≤': '<=', '≈': '~', '≠': '!=', 'Ω': 'ohm', '−': '-', '✓': 'v', '✔': 'v', '✗': 'x', '✕': 'x', '⚠': '!', '›': '>', '◆': '*', '″': '"', '′': "'" };
+  const clean = t => [...t.normalize('NFC').replace(/\t/g, '  ')].map(c => { const n = c.codePointAt(0); if (n >= 0x2460 && n <= 0x2473) return '(' + (n - 0x245F) + ')'; if (SIGN[c]) return SIGN[c]; if (has.has(n)) return c; return /[\p{Extended_Pictographic}\p{M}\p{Cf}\p{Cc}]/u.test(c) ? '' : /\s/.test(c) ? ' ' : '?'; }).join('');
+  const W = 595.28, H = 841.89, M = 44, ink = rgb(0.09, 0.13, 0.17), grey = rgb(0.4, 0.44, 0.48), green = rgb(0.08, 0.5, 0.24), amber = rgb(0.71, 0.33, 0.04), line = rgb(0.78, 0.81, 0.84); let page, y;
+  const newPage = () => { page = doc.addPage([W, H]); y = H - M; }, need = h => { if (y - h < M) newPage(); }; newPage();
+  const wrap = (t, font, size, w) => { const out = []; let ln = ''; for (let word of t.split(' ')) { if (ln && font.widthOfTextAtSize(ln + ' ' + word, size) <= w) { ln += ' ' + word; continue; } if (ln) out.push(ln); while (font.widthOfTextAtSize(word, size) > w && word.length > 1) { let k = word.length - 1; while (k > 1 && font.widthOfTextAtSize(word.slice(0, k), size) > w) k--; out.push(word.slice(0, k)); word = word.slice(k); } ln = word; } out.push(ln); return out; };
+  const put = (t, { size = 9.5, font = f, color = ink, x = 0, before = 0, keep = 0, mark = '' } = {}) => { const lh = size * 1.32, px = M + x, tx = px + (mark ? size + 5 : 0), ls = wrap(clean(t), font, size, W - M - tx); y -= before; need(Math.min(ls.length, 3) * lh + keep);
+    ls.forEach((ln, i) => { need(lh); if (!i && mark) { const b = size - 1, by = y - size; page.drawRectangle({ x: px, y: by, width: b, height: b, borderWidth: 0.9, borderColor: mark === 'x' ? green : mark === '?' ? amber : grey, color: mark === 'x' ? green : rgb(1, 1, 1) });
+        const L = (x1, y1, x2, y2) => page.drawLine({ start: { x: px + b * x1, y: by + b * y1 }, end: { x: px + b * x2, y: by + b * y2 }, thickness: 1.2, color: rgb(1, 1, 1) }); if (mark === 'x') { L(.2, .5, .43, .25); L(.43, .25, .82, .76); } else if (mark === '?') page.drawText('?', { x: px + b * .22, y: by + b * .14, size: size - 1.5, font: fb, color: amber }); }
+      page.drawText(ln, { x: tx, y: y - size + 1, size, font, color }); y -= lh; }); y -= 1.5; };
+  txt.replace(/\n+$/, '').split('\n').forEach((l, i) => { let m; const pad = l.match(/^ */)[0].length, t = l.trim();
+    if (!t) { y -= 4; return; }
+    if (!i) put(t, { size: 17, font: fb });
+    else if ((m = l.match(/^=== (.*) ===$/))) { put(m[1], { size: 13, font: fb, before: 12, keep: 60 }); page.drawLine({ start: { x: M, y: y }, end: { x: W - M, y: y }, thickness: 1, color: ink }); y -= 6; }
+    else if ((m = l.match(/^--- (.*) ---$/))) { put(m[1], { size: 10.5, font: fb, before: 8, keep: 34 }); page.drawLine({ start: { x: M, y: y }, end: { x: W - M, y: y }, thickness: .6, color: line }); y -= 4; }
+    else if (/^\[x\] = checked/.test(l)) { put('Checked, I am happy with it', { mark: 'x', size: 9 }); put('To research', { mark: '?', size: 9 }); put('Not decided yet', { mark: ' ', size: 9 }); }
+    else if ((m = l.match(/^( *)\[([x? ])\] (.*)$/)) && (pad === 0 || pad === 6)) put(m[3], { mark: m[2], x: pad ? 26 : 0, size: pad ? 8.5 : 9.5 });
+    else if (/^(MY NOTE|MEASURED): /.test(t)) put(t, { x: pad ? 14 : 0, font: fb, color: rgb(0.12, 0.3, 0.6), size: 9 });
+    else put(t, { x: Math.min(pad * 3.5, 24), size: pad ? 8.5 : 9.5, color: pad ? grey : ink, font: /^\d+\. (Step|Shopping)/.test(l) ? fb : f }); });
+  const n = doc.getPageCount(); doc.getPages().forEach((pg, i) => pg.drawText(clean(`7 Castle Road · My plan decisions · page ${i + 1} of ${n}`), { x: M, y: 20, size: 7.5, font: f, color: grey }));
+  return new Blob([await doc.save()], { type: 'application/pdf' });
+}
 async function exportDecisions() {
   let r; try { r = planDecisions(); } catch (e) { console.error(e); snack('Export failed (' + ((e && e.message) || 'error') + '). Nothing was changed.'); return; }
-  const d = new Date(), name = 'castle-road-decisions-' + [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-') + '.txt', blob = new Blob(['\ufeff' + r.text], { type: 'text/plain;charset=utf-8' });   // the mark at the start keeps £ and · right in the iPhone viewer
+  const btn = exportBtn(); if (btn.disabled) return; btn.disabled = true;
+  const d = new Date(), base = 'castle-road-decisions-' + [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-');
   const copy = async () => { let ok = true; try { await navigator.clipboard.writeText(r.text); } catch (x) { const a = el('textarea'); a.value = r.text; document.body.append(a); a.select(); try { ok = document.execCommand('copy'); } catch (y) { ok = false; } a.remove(); } snack(ok ? 'Copied. Paste it wherever you need it.' : 'Could not copy. Use the file instead.'); };
   try {
-    if (dlApi) await dlApi.save({ filename: name, data: blob });
-    else { const a = el('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); }
-    snack('Exported: ' + r.checked + ' checked, ' + r.research + ' to research, ' + r.notes + ' step' + (r.notes === 1 ? '' : 's') + ' with notes.', 'Copy text', copy, 12000);
+    let name = base + '.pdf', blob; try { blob = await decisionsPdf(r.text); } catch (e) { console.error(e); name = base + '.txt'; blob = new Blob(['\ufeff' + r.text], { type: 'text/plain;charset=utf-8' }); }   // no PDF tool (never opened with internet): the same as text. The mark at the start keeps £ and · right in the iPhone viewer
+    const how = await saveFile(name, blob);
+    if (how === 'saved') snack((/pdf$/.test(name) ? 'PDF saved on this device: ' : 'Saved as a text file (the PDF tool could not load): ') + r.checked + ' checked, ' + r.research + ' to research, ' + r.notes + ' step' + (r.notes === 1 ? '' : 's') + ' with notes.', 'Copy text', copy, 12000);
+    else if (how === 'cancelled') snack('Not saved.', 'Copy text', copy, 8000);
   } catch (e) { snack('Could not save the file. Copy the text instead.', 'Copy text', copy, 15000); }
+  finally { btn.disabled = false; }
 }
-function exportBtn() { let b = document.getElementById('decExport'); if (!b) { b = el('button', '', '⬇ Export all my decisions'); b.type = 'button'; b.id = 'decExport'; b.title = 'A text file with everything you checked or marked Research, and your notes, for every day'; b.addEventListener('click', exportDecisions); } return b; }
+function exportBtn() { let b = document.getElementById('decExport'); if (!b) { b = el('button', '', '⬇ Export all my decisions'); b.type = 'button'; b.id = 'decExport'; b.title = 'A PDF, saved on this device, with everything you checked or marked Research, and your notes, for every day'; b.addEventListener('click', exportDecisions); } return b; }
 // ---- Settings: export the full app code
 document.getElementById('exportApp').addEventListener('click', async () => {
   const msg = document.getElementById('exportMsg'); msg.textContent = 'Preparing…';
@@ -5161,9 +5210,8 @@ document.getElementById('exportApp').addEventListener('click', async () => {
   if (!html || html.length < 5000 || !/<script/i.test(html)) { html = '<!doctype html>\n' + document.documentElement.outerHTML; note = ' (rebuilt from the running page)'; }
   const name = 'castle-road-app-' + new Date().toISOString().slice(0, 10) + '.html', blob = new Blob([html], { type: 'text/html' });
   try {
-    if (dlApi) await dlApi.save({ filename: name, data: blob });
-    else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); }
-    msg.textContent = 'Exported ' + name + ' (' + Math.round(blob.size / 1024) + ' KB)' + note + '.';
+    const how = await saveFile(name, blob);
+    msg.textContent = how === 'cancelled' ? 'Not saved.' : how === 'tap' ? 'The file is ready: tap "Save it" below.' : 'Saved on this device: ' + name + ' (' + Math.round(blob.size / 1024) + ' KB)' + note + '.';
   } catch (e) { msg.textContent = 'Export failed (' + ((e && (e.code || e.message)) || 'error') + ').'; }
 });
 // ---- receipts + documents (in the pack card)
@@ -5411,8 +5459,8 @@ for (const [bid, [aud, slug]] of Object.entries(REPORTS)) document.getElementByI
     const bytes = await buildPdf(aud);
     const name = '7-Castle-Road-' + slug + '-' + new Date().toISOString().slice(0, 10) + '.pdf';
     const blob = new Blob([bytes], { type: 'application/pdf' });
-    if (dlApi) { await dlApi.save({ filename: name, data: blob }); evMsg('PDF saved (' + Math.round(blob.size / 1024) + ' KB).'); }
-    else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); evMsg('PDF ready (' + Math.round(blob.size / 1024) + ' KB).'); window.__lastPdf = blob; }
+    window.__lastPdf = blob; const how = await saveFile(name, blob), kb = ' (' + Math.round(blob.size / 1024) + ' KB)';
+    evMsg(how === 'cancelled' ? 'Not saved.' : how === 'tap' ? 'The PDF is ready' + kb + ': tap "Save it" below.' : 'PDF saved on this device' + kb + '.');
   } catch (e) {
     const c = e && e.code; evMsg(c === 'declined' ? 'Save cancelled.' : c === 'host_unavailable' ? 'This app cannot save files: open the page in a browser to export.' : c === 'lib' ? 'The PDF tool could not load (no internet?).' : 'PDF not made (' + (c || (e && e.message) || 'error') + ').');
   } finally { btn.disabled = false; btn.textContent = t0; }
@@ -5469,7 +5517,7 @@ window.__dbg = { camera, controls, items, EV, NOTES, openEv, closeEv, buildPdf, 
   // two taps for anything that changes a lot
   const twice = (b, label, fn) => { if (b.dataset.arm) { clearTimeout(+b.dataset.arm); delete b.dataset.arm; b.classList.remove('armed'); b.textContent = b.dataset.t; fn(); return; }
     b.dataset.t = b.textContent; b.textContent = label; b.classList.add('armed'); b.dataset.arm = setTimeout(() => { delete b.dataset.arm; b.classList.remove('armed'); b.textContent = b.dataset.t; }, 5000); };
-  const save = (name, blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); };
+  const save = (name, blob) => window.__castleSaveFile(name, blob);   // the same way to save as the other exports
 
   // ===== devices
   let cfg = null; try { cfg = JSON.parse(localStorage.getItem('castle-sync') || 'null'); } catch (e) {}
@@ -5541,8 +5589,8 @@ window.__dbg = { camera, controls, items, EV, NOTES, openEv, closeEv, buildPdf, 
   document.addEventListener('visibilitychange', () => { if (document.hidden) takeSnap('', 3600e3); });
   window.__castleSnap = why => takeSnap(why);
   window.__castleBefore = () => takeSnap('before changes from another device', 60e3);
-  ['markPrev', 'markAll', 'markNone'].forEach(id => $(id).addEventListener('click', () => takeSnap('before a bulk change'), true));
-  $('bakSave').addEventListener('click', () => { const s = state(); save('castle-road-backup-' + new Date().toISOString().slice(0, 10) + '.json', new Blob([JSON.stringify(Object.assign({ app: '7 Castle Road', at: new Date().toISOString() }, s))], { type: 'application/json' })); snapMsg('Saved: ' + sayCount(count(s)) + '. Photos are not in the file; they are in Drive.'); });
+  ['markPrev', 'markAll', 'markNone', 'chkAll', 'chkNone'].forEach(id => $(id).addEventListener('click', () => takeSnap('before a bulk change'), true));
+  $('bakSave').addEventListener('click', async () => { const s = state(), how = await save('castle-road-backup-' + new Date().toISOString().slice(0, 10) + '.json', new Blob([JSON.stringify(Object.assign({ app: '7 Castle Road', at: new Date().toISOString() }, s))], { type: 'application/json' })); snapMsg(how === 'cancelled' ? 'Not saved.' : how === 'tap' ? 'The backup is ready: tap "Save it" below.' : 'Saved: ' + sayCount(count(s)) + '. Photos are not in the file; they are in Drive.'); });
   $('bakOpen').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
     let s; try { s = JSON.parse(await f.text()); if (s.app !== '7 Castle Road' || s.v !== 1 || !['ticks', 'checks', 'notes', 'edits'].every(k => s[k] && typeof s[k] === 'object')) throw 0; } catch (x) { snapMsg('✗ That is not a backup from this app. Nothing changed.'); return; }
     goBack(s, 'the backup of ' + when(s.at)); });
@@ -5905,7 +5953,7 @@ window.__dbg = { camera, controls, items, EV, NOTES, openEv, closeEv, buildPdf, 
     const box = document.getElementById('modeBox'); if (!box) return; box.textContent = '';
     const row = E('div', 'modeRow');
     [['▶ Work', false], ['🗺 Plan', true]].forEach(([t, on]) => { const b = btn(t, () => setMode(on), 'modeBtn'); b.setAttribute('aria-pressed', String(on === !!window.__editMode)); row.append(b); });
-    box.append(row, E('p', 'pmnote', window.__editMode ? 'Plan: see the whole job. Tap a card to see its diagram and light it up in the model. Use the pencil in the bottom bar to edit text. Mark each step Checked when you are happy with it. Nothing can be marked done here.' : 'Work: the job in front of you. Tick steps, see tools, diagram and the 3D model.'));
+    box.append(row, E('p', 'pmnote', window.__editMode ? 'Plan: see the whole job. Tap a card to see its diagram and light it up in the model. Use the pencil in the bottom bar to edit text. Mark each step Checked when you are happy with it. To mark a step done, go to Work.' : 'Work: the job in front of you. Tick steps, see tools, diagram and the 3D model.'));
     const gone = Object.values(EDITS).filter(e => e.del);
     if (gone.length) { box.append(E('b', '', 'Deleted steps (' + gone.length + ')')); const ul = E('ul', 'edgone');
       gone.forEach(e => { const li = E('li'); li.append(E('span', '', e.id + ' · ' + (e.tool ? 'tool · ' : e.mat ? 'item · ' : '') + String((BASESTEP[e.id] && BASESTEP[e.id].t) || (BASETOOL[e.id] && BASETOOL[e.id].t) || (e.mat && ((BASEMATS.find(x => x.id === e.id) || {}).item || e.item)) || e.t || '').slice(0, 70) + ' '), btn('↺ Restore', () => commit(e.id, { del: false }))); ul.append(li); }); box.append(ul); }
@@ -6137,6 +6185,7 @@ details.stepnotes[open]>summary{border-bottom:1px solid var(--line)}
 .need.meas{display:block;margin-top:6px}.nb.meas{display:block;margin:2px 0 0;font-weight:700}
 </style>
 <style id="flowFix">
+.bulkrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 16px}.bulkrow>b{flex:1 1 100%;font:700 .85rem var(--font-body);color:var(--muted)}.bulkrow .pmbtn{flex:1 1 150px;min-height:46px;padding:8px 12px}.bulkrow .pmbtn-c:not(.armed){background:#15803d;color:#fff}.bulkrow .pmbtn-x.armed{background:#b91c1c!important;color:#fff!important}
 .overlay.collapsed>*:not(.ovhead){display:none!important}
 #snack{position:fixed;left:12px;right:12px;bottom:calc(104px + env(safe-area-inset-bottom,0px));z-index:9600;margin:0 auto;max-width:520px;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;background:#1f2429;color:#fff;font:600 .92rem/1.35 var(--font-body);box-shadow:0 6px 24px rgba(0,0,0,.3)}
 #snack{pointer-events:none}#snack[hidden]{display:none}#snack span{flex:1}#snack button{pointer-events:auto;flex:none;min-height:40px;padding:0 16px;border:0;border-radius:10px;background:#fff;color:#111;font:700 .9rem var(--font-body)}
