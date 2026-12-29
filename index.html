@@ -3709,6 +3709,9 @@ const paintSubs = () => { document.querySelectorAll('button[data-chk]').forEach(
 function paintAll(b) { const ids = JSON.parse(b.dataset.chkall), n = ids.filter(isChecked).length, all = n === ids.length; b.hidden = !window.__editMode; b.className = 'chk suball' + (all ? ' on' : ''); b.textContent = all ? '✓ All ' + n + ' checked' : `Check all · ${n} of ${ids.length}`; b.setAttribute('aria-pressed', String(all)); }
 function allBtn(ids) { const b = el('button', 'chk suball'); b.type = 'button'; b.dataset.chkall = JSON.stringify(ids); paintAll(b); return b; }
 function toggleAll(ids, what) { const was = ids.filter(isChecked), on = was.length !== ids.length, ch = on ? ids.filter(x => !isChecked(x)) : was;
+  if (!on) {   // everything is checked: one stray tap must not clear it all
+    const k = ids.join(); if (toggleAll.arm !== k) { toggleAll.arm = k; clearTimeout(toggleAll.t); toggleAll.t = setTimeout(() => { toggleAll.arm = null; }, 6000); snack('Everything here is checked. Tap again to uncheck all ' + was.length + '.', '', null, 6000); return; } }
+  toggleAll.arm = null;
   setChecks(ch, on); snack(ch.length + ' ' + what + (on ? ' checked.' : ' no longer checked.'), 'Undo', () => setChecks(ch, !on), 8000); }
 document.addEventListener('click', ev => {
   const b = ev.target.closest('button[data-chk],button[data-res],button[data-chkall]'); if (!b) return; ev.preventDefault(); ev.stopPropagation(); if (!window.__editMode) return;
