@@ -1332,7 +1332,7 @@ function apply() {
     g.innerHTML = (on ? '<b>↩ Checked · tap to undo</b>' : '<b>✓ Mark as checked</b>') + '<small>Checking step ' + sel.dataset.id + ' · ' + left + ' left to check today</small>'; }
   else if (plan) { g.className = 'pen' + (pen ? ' on' : ''); g.removeAttribute('data-id'); g.innerHTML = '<b>' + CastleIcon.svg(pen ? 'check' : 'pencil', 22) + (pen ? ' Done editing' : ' Edit text') + '</b><small>' + (pen ? 'Tap any text to change it' : 'Tap a card to see its diagram') + '</small>'; }
   else if (now) { const d = now.classList.contains('done'); g.className = d ? 'undo' : armed ? 'armed' : ''; g.dataset.id = now.dataset.id;
-    g.innerHTML = armed && !d ? '<b>⚠ Tap again to mark it anyway</b><small>Not ticked yet: ' + window.__armedWhy + '</small>' : d ? '<b>↩ Done · tap to undo</b><small>Step ' + now.dataset.id + '</small>' : '<b>✓ Mark complete</b><small>Step ' + now.dataset.id + ' · ' + left + ' more after this</small>'; }
+    g.innerHTML = armed && !d ? '<b>⚠ Tap again to mark it anyway</b><small>Not ticked yet: ' + window.__armedWhy + '</small>' : d ? '<b>↩ Done · tap to undo</b><small>Step ' + now.dataset.id + '</small>' : '<b>✓ Mark complete</b><small>Step ' + now.dataset.id + ' · ' + (now.querySelector('.pcount') ? now.querySelector('.pcount').textContent : left + ' more after this') + '</small>'; }
   else { const n = +$('#day').value; g.className = ''; g.removeAttribute('data-id');
     g.innerHTML = n >= 16 ? '<b>🎉 Every step is done</b>' : '<b>Day finished ✓ Start day ' + (n + 1) + '</b><small>Tap to move on</small>'; }
   try { const [a, b] = window.__castleCount(); $('#tProg').textContent = $('#dayTitle').textContent + ' · ' + Math.round(a / b * 100) + '% of project done'; } catch (e) { $('#tProg').textContent = $('#dayTitle').textContent; }
@@ -3761,8 +3761,16 @@ const TAPS = 'castle-tick-at', tapAt = {};   // id -> when it was last ticked OR
 try { Object.assign(tapAt, JSON.parse(localStorage.getItem(TAPS) || '{}')); for (const id in ticks) if (tapAt[id]) tickAt[id] = tapAt[id]; } catch (e) {}
 const ONAT = 'castle-tick-on', onAt = {};   // id -> when the work was really done, for ticks brought back from the history (their tap time is the time of going back)
 try { Object.assign(onAt, JSON.parse(localStorage.getItem(ONAT) || '{}')); for (const id in onAt) if (ticks[id]) tickAt[id] = onAt[id]; } catch (e) {}
-function saveTicks() { try { localStorage.setItem(LS, JSON.stringify(ticks)); localStorage.setItem(TAPS, JSON.stringify(tapAt)); localStorage.setItem(ONAT, JSON.stringify(onAt)); } catch (e) {} }
-function putTick(id, on, at) { delete onAt[id]; if (on) { ticks[id] = true; tickAt[id] = at; } else { delete ticks[id]; delete tickAt[id]; } tapAt[id] = at; }
+function saveTicks() { try { localStorage.setItem(LS, JSON.stringify(ticks)); localStorage.setItem(TAPS, JSON.stringify(tapAt)); localStorage.setItem(ONAT, JSON.stringify(onAt)); localStorage.setItem(TICKH, JSON.stringify(tickH)); } catch (e) {} }
+// numbered parts of a step are ticked one by one, under the same id as their check ('p.<step>.<n>'). tickH = fingerprint of the wording that was on screen when a part was ticked
+const TICKH = 'castle-tick-h', tickH = {}, isPart = id => /^p\./.test(id), partStep = id => id.replace(/^p\.(.+)\.\d+$/, '$1');
+try { Object.assign(tickH, JSON.parse(localStorage.getItem(TICKH) || '{}')); } catch (e) {}
+const partDone = id => !!ticks[id] || isDone(partStep(id));   // a finished step has all its parts done
+const partOld = id => !!ticks[id] && !!tickH[id] && tickH[id] !== textMark(id);
+const tickDoc = id => Object.assign({ id, done: isDone(id), at: tapAt[id] || new Date().toISOString() }, onAt[id] ? { on: onAt[id] } : {}, ticks[id] && tickH[id] ? { h: tickH[id] } : {});
+// ticking a step ticks the parts still open; unticking it takes back only those that were ticked together with it
+const withParts = (ids, on) => [...new Set(ids.flatMap(id => STEP[id] ? [id, ...partIds(STEP[id]).filter(x => on ? !ticks[x] : ticks[x] && ticks[id] && tapAt[x] === tapAt[id])] : [id]))];
+function putTick(id, on, at) { delete onAt[id]; if (on && isPart(id)) tickH[id] = textMark(id); else delete tickH[id]; if (on) { ticks[id] = true; tickAt[id] = at; } else { delete ticks[id]; delete tickAt[id]; } tapAt[id] = at; }
 const dayDoneId = d => 'day.' + d;
 function curDay() { for (let d = 0; d <= 16; d++) if (!isDone(dayDoneId(d))) return d; return 16; }
 function unmetDeps(st) { return st.deps.filter(x => !isDone(x)); }
@@ -3994,8 +4002,8 @@ function partsUI(st) {   // a step with numbered parts: one line and one Check p
   const p = stepParts(stepText(st)); if (!p) return linkify(stepText(st));
   const w = el('span', 'parts'); const why = n => { const y = PARTWHY[st.id + '.' + n]; if (!y) return ''; const q = el('button', 'qwhy', '?'); q.type = 'button'; q.title = y.title; q.setAttribute('aria-label', y.title); q.addEventListener('click', ev => { ev.stopPropagation(); ev.preventDefault(); whyCard(y); }); return q; };
   if (p.intro) w.append(linkify(p.intro), ' ', why(0));   // inline, so a closed card still shows its title and first line
-  p.parts.forEach((t, i) => { const r = el('span', 'part'), x = el('span', 'ptx'); x.append(linkify(t)); r.append(x); r.append(why(i + 1));
-    r.append(subBtn('p.' + st.id + '.' + (i + 1)), picsBox('p.' + st.id + '.' + (i + 1), st.id)); w.append(r); });
+  p.parts.forEach((t, i) => { const id = 'p.' + st.id + '.' + (i + 1), r = el('span', 'part' + (partDone(id) ? ' pok' : '')), x = el('span', 'ptx'); x.append(linkify(t)); if (!window.__editMode) r.append(partTick(id)); r.append(x); r.append(why(i + 1));
+    r.append(doneMark(id), subBtn('p.' + st.id + '.' + (i + 1)), picsBox('p.' + st.id + '.' + (i + 1), st.id)); w.append(r); });
   return w;
 }
 function checkUI(st, sid) {   // Plan mode: one small button. Work mode: a quiet green mark, only when it is checked
@@ -4013,7 +4021,7 @@ function movable() {
   try { if (localStorage.getItem(MOVED)) return null; } catch (e) {}
   const early = id => !!ticks[id] && (!tapAt[id] || tapAt[id] < BEFORE), steps = new Set(), off = [];
   for (const d of PLAN.days) { const whole = early(dayDoneId(d.d)); if (whole) off.push(dayDoneId(d.d));
-    for (const st of d.steps) { if (early(st.id)) off.push(st.id); if ((whole || early(st.id)) && !isChecked(st.id)) steps.add(st.id); }
+    for (const st of d.steps) { if (early(st.id)) off.push(st.id); if (whole || early(st.id)) partIds(st).forEach(x => { if (early(x)) off.push(x); }); if ((whole || early(st.id)) && !isChecked(st.id)) steps.add(st.id); }
     for (const t of d.tools || []) if (early(t.id)) off.push(t.id); }
   const arrived = PLAN.mats.filter(m => early(m.id)); arrived.forEach(m => off.push(m.id));
   return off.length ? { steps: [...steps], off } : null;
@@ -4056,13 +4064,28 @@ document.addEventListener('focusout', () => setTimeout(() => { if (softWait && !
 async function setTick(id, on) {
   if (window.__editMode) return;   // Plan mode: nothing can be ticked
   const at = new Date().toISOString();
-  flushTyping(); putTick(id, on, at); saveTicks();
+  const ids = withParts([id], on); flushTyping(); ids.forEach(x => putTick(x, on, at)); saveTicks();
   renderPM(); placeAll();
   if (store) {
-    try { await store.collection('ticks').doc(key(id)).set({ id, done: on, at }); saveNote(''); }
+    try { await sendTicks(ids); saveNote(''); }
     catch (e) { saveNote('Not saved for everyone (' + (e && e.code || 'error') + '): only this browser remembers it.'); }
   }
 }
+// one numbered part. Taking a part back from a finished step opens the step again and keeps the other parts done
+async function setPart(id, on) {
+  if (window.__editMode) return;
+  const sid = partStep(id), st = STEP[sid]; if (!st) return;
+  const at = new Date().toISOString(), all = partIds(st), ids = [id]; flushTyping();
+  if (!on && isDone(sid)) { all.filter(x => x !== id && !ticks[x]).forEach(x => { putTick(x, true, at); ids.push(x); }); putTick(sid, false, at); ids.push(sid); }
+  putTick(id, on, at); saveTicks(); renderPM(); placeAll();
+  if (on && !isDone(sid) && all.every(partDone)) snack('All ' + all.length + ' parts of step ' + sid + ' are done.', 'Mark step complete', () => {
+    const g = document.getElementById('aGo'); if (g && g.dataset.id === sid) g.click(); else if (okToTick(sid)) setTick(sid, true); }, 12000);
+  if (store) { try { await sendTicks(ids); saveNote(''); } catch (e) { saveNote('Not saved for everyone (' + (e && e.code || 'error') + '): only this browser remembers it.'); } }
+}
+function partTick(id) { const c = el('input', 'ptick'), n = /\d+$/.exec(id)[0]; c.type = 'checkbox'; c.checked = partDone(id); c.setAttribute('aria-label', 'Part ' + n + ' of step ' + (window.day1Label ? window.day1Label(partStep(id)) : partStep(id)) + ' done'); c.addEventListener('change', () => setPart(id, c.checked)); return c; }
+// Plan mode only shows what is done on site; it cannot be changed there
+function paintDoneMark(m) { const id = m.dataset.pd, on = partDone(id), old = partOld(id), plan = !!window.__editMode; m.hidden = !(on && (plan || old)); m.classList.toggle('old', old); m.textContent = old ? 'Done, but the wording changed since: read it again' : '✓ Done'; }
+function doneMark(id) { const m = el('span', 'pdone'); m.dataset.pd = id; paintDoneMark(m); return m; }
 function saveNote(t) { document.getElementById('pmSave').textContent = t || (window.__castleSync ? 'Ticks are saved on this device and sent to your other devices.' : 'Ticks are saved on this device only. Connect it in Menu › Settings to share them.'); }
 function ckItem(id, text, cls) {
   const li = el('li', cls); li.dataset.id = id;
@@ -4317,6 +4340,7 @@ function renderPM() {
     if (notNeeded(st.id) && !window.__editMode) continue;
     const [li] = ckItem(st.id, stepText(st));
     const sid = el('span', 'sid'); if (st.crit) sid.append(el('span', 'crit', '● ')); sid.append(st.id); checkUI(st, sid);
+    { const ps = partIds(st), k = ps.filter(partDone).length; if (k && !isDone(st.id)) sid.append(el('span', 'pcount', k + ' of ' + ps.length + ' parts done')); }
     const tx = el('span', 'tx'); tx.append(window.__penOn && window.__editText ? window.__editText(st) : partsUI(st));
     if (st.id === '1.06') {
       const c = el('span', 'sw1pick'); c.append(el('b', '', sw1Chosen ? `Found: version ${sw1Chosen}. ` : 'What did you find behind SW1? '));
@@ -4446,7 +4470,7 @@ function renderPM() {
   const a = el('a', '', 'Open the checklist ↓'); a.href = '#pm'; stat.append(a);
   // materials only on day 0
   document.getElementById('shopping').style.display = d === 0 ? '' : 'none';
-  renderMats();
+  renderMats(); document.querySelectorAll('#explain .pdone').forEach(paintDoneMark);
   saveNote(document.getElementById('pmSave').textContent.startsWith('Not saved') ? document.getElementById('pmSave').textContent : '');
 }
 function goStep(id) { if (!STEP[id]) return; jump(id); try { if (planView() && window.__planOpen) window.__planOpen(id); } catch (e) {} }
@@ -4479,7 +4503,7 @@ document.getElementById('dayDone').addEventListener('change', e => setTick(dayDo
 
 async function setMany(ids, on, anyMode) {
   if (window.__editMode && !anyMode) return 0;   // one render, then save each tick
-  const list = [...new Set(ids)].filter(id => on ? !isDone(id) : isDone(id));
+  const list = withParts([...new Set(ids)].filter(id => on ? !isDone(id) : isDone(id)), on);
   const at = new Date().toISOString(); flushTyping();
   for (const id of list) putTick(id, on, at);
   saveTicks();
@@ -4487,8 +4511,8 @@ async function setMany(ids, on, anyMode) {
   if (!store || !list.length) return list.length;
   saveNote('Saving ' + list.length + ' ticks…'); let bad = 0;
   const col = store.collection('ticks');
-  if (col.setMany) { try { await col.setMany(list.map(id => ({ id: key(id), data: { id, done: on, at } }))); } catch (e) { bad = list.length; } }
-  else for (const id of list) { try { await col.doc(key(id)).set({ id, done: on, at }); } catch (e) { bad++; } }
+  if (col.setMany) { try { await col.setMany(list.map(id => ({ id: key(id), data: tickDoc(id) }))); } catch (e) { bad = list.length; } }
+  else for (const id of list) { try { await col.doc(key(id)).set(tickDoc(id)); } catch (e) { bad++; } }
   saveNote(bad ? 'Not saved for everyone (' + bad + ' failed): only this browser remembers them.' : '');
   return list.length;
 }
@@ -4528,7 +4552,7 @@ document.getElementById('markNone').addEventListener('click', e => {
 // a tick made before tap times were kept: before the works start, and always later than what Drive holds
 function oldTapTime(after) { const t = Math.min(Date.now(), Date.parse('2026-12-31T22:00:00Z')); return new Date(Math.max(t, after ? Date.parse(after) + 1000 : 0) || t).toISOString(); }
 function sendTicks(ids) {
-  const col = store.collection('ticks'), items = [...new Set(ids)].map(id => ({ id: key(id), data: Object.assign({ id, done: isDone(id), at: tapAt[id] || new Date().toISOString() }, onAt[id] ? { on: onAt[id] } : {}) }));
+  const col = store.collection('ticks'), items = [...new Set(ids)].map(id => ({ id: key(id), data: tickDoc(id) }));
   return col.setMany ? col.setMany(items) : Promise.all(items.map(x => col.doc(x.id).set(x.data)));
 }
 (async () => {
@@ -4547,7 +4571,7 @@ function sendTicks(ids) {
     for (const ch of snap.docChanges()) { const v = ch.doc.data(); if (!v || !v.id) continue; inDb.add(v.id);
       const on = ch.type !== 'removed' && !!v.done, at = String(v.at || ''), mineAt = tapAt[v.id] || '';
       if (ch.type !== 'removed' && on !== isDone(v.id) && (mineAt ? mineAt > at : !firstSync && mine && isDone(v.id))) { if (!mineAt) putTick(v.id, true, oldTapTime(at)); ups.push(v.id); continue; }
-      delete onAt[v.id]; if (on) { ticks[v.id] = true; tickAt[v.id] = v.on || at; if (v.on) onAt[v.id] = v.on; } else { delete ticks[v.id]; delete tickAt[v.id]; }
+      delete onAt[v.id]; if (on && v.h) tickH[v.id] = v.h; else delete tickH[v.id]; if (on) { ticks[v.id] = true; tickAt[v.id] = v.on || at; if (v.on) onAt[v.id] = v.on; } else { delete ticks[v.id]; delete tickAt[v.id]; }
       if (at) tapAt[v.id] = at; else delete tapAt[v.id]; }
     if (!firstSync && mine) for (const id of new Set([...Object.keys(mine), ...Object.keys(tapAt)])) if (!inDb.has(id)) { if (isDone(id) && !tapAt[id]) putTick(id, true, oldTapTime('')); ups.push(id); }
     saveTicks();
@@ -4837,6 +4861,7 @@ function copyStepText(id, live) {
   L.push('7 Castle Road fire-safety works. Please help me with this step.');
   L.push('Step ' + id + ' · day ' + st.day + (st.crit ? ' · CRITICAL' : '') + ' · ' + (isDone(id) ? 'ticked as done' : 'not done yet'));
   L.push('Task: ' + stepText(st));
+  { const ps = partIds(st), k = ps.filter(partDone); if (k.length && !isDone(id)) L.push('Parts already done: ' + k.map(x => /\d+$/.exec(x)[0]).join(', ') + ' (of ' + ps.length + ')'); }
   if (st.deps && st.deps.length) L.push('Needs first: ' + st.deps.map(d => d + (isDone(d) ? ' (done)' : ' (NOT done)')).join(', '));
   const mats = PLAN.mats.filter(m => m.order === id || m.recv === id);
   if (mats.length) L.push('Materials at this step:\n' + mats.map(m => '- ' + m.item + ' ×' + m.qty + ' (' + (m.order === id ? 'to order' : 'to check off') + ')' + (matMeasText(m) ? ' ' + matMeasText(m) : '')).join('\n'));
@@ -5513,12 +5538,12 @@ window.__dbg = { camera, controls, items, EV, NOTES, openEv, closeEv, buildPdf, 
 (() => {
   const all = () => { const out = [];
     for (const d of PLAN.days) { const lab = (typeof DAYS !== 'undefined' && DAYS[d.d] ? DAYS[d.d][0] : 'Day ' + d.d);
-      for (const st of d.steps) out.push([st.id, lab, st.t]);
+      for (const st of d.steps) { out.push([st.id, lab, st.t]); partIds(st).forEach(id => out.push([id, lab, 'Step ' + st.id + ', part ' + chkText(id)])); }
       for (const t of d.tools || []) if (t && t.id) out.push([t.id, lab, 'Tool: ' + t.t]);
       out.push([dayDoneId(d.d), lab, 'DAY COMPLETE']); }
     for (const m of PLAN.mats) out.push([m.id, 'Materials', m.shop + ': ' + m.item + ' x' + m.qty]);
     return out; };
-  window.__castleCount = () => { const a = all(); return [a.filter(r => isDone(r[0])).length, a.length]; };
+  window.__castleCount = () => { const a = all(); return [a.filter(r => isPart(r[0]) ? partDone(r[0]) : isDone(r[0])).length, a.length]; };
   window.__pushPlan = () => { try { if (window.__castlePlan) window.__castlePlan(all()); } catch (e) {} }; window.__pushPlan();
 })();
 
@@ -5797,9 +5822,9 @@ window.__focusStep = id => { const st = STEP[id], out = []; if (!st) return out;
   return out; };
 window.__clearFocus = () => { const wasF = FOCUS_SID; FOCUS_SID = null; PICK = null; if (wasF && buildDay >= 3) { try { buildShell(); } catch (e) {} } try { window.__matFocus([], ''); } catch (e) {} applyVisibility(); };
 window.__clearSel3d = () => { tour.forEach(o => o.element.classList.remove('on')); cur = -1; clearSel(); };
-window.__stepInto = (id, box) => {   // the wording of a step in the Plan panel: each numbered part on its own, with its pictures
+window.__stepInto = (id, box) => {   // the wording of a step in the Plan panel: each numbered part on its own, with its check, whether it is done, and its pictures
   const st = STEP[id], p = st && stepParts(stepText(st)); box.textContent = p ? p.intro : st ? stepText(st) : '';
-  if (p) p.parts.forEach((t, i) => { const r = el('span', 'part'); r.append(el('span', 'ptx', t), picsBox('p.' + id + '.' + (i + 1), id)); box.append(r); });
+  if (p) p.parts.forEach((t, i) => { const r = el('span', 'part'); const pid = 'p.' + id + '.' + (i + 1); r.append(el('span', 'ptx', t), doneMark(pid), subBtn(pid), picsBox(pid, id)); box.append(r); });
 };
 // off-site markers (orders, calls, paperwork: the strip outside the house) are not part of the building: show them but never move the 3D view
 window.__showEl = (it, fly) => { const i = tour.indexOf(it.lab), offSite = (it.kind === 'mark' || it.kind === 'markcap') && it.floors === null; if (i >= 0) go(i, fly !== false && !offSite); else show(it.lab.userData.info); };
@@ -6035,6 +6060,10 @@ html body #pmSteps .olist li[data-mid]:not(.medit) .it{flex:1 1 0;min-width:calc
 html body.mode-plan #pmSteps .olist li[data-mid]:not(.medit) .q{margin-left:0}
 html body #pmSteps .olist li.allrow{justify-content:flex-end}
 .parts,.part{display:block}.part{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px 10px;margin-top:10px}.part .ptx{flex:1 1 100%;min-width:0}.part button.chk{flex:none;margin:0}
+html body #pmSteps .part>input.ptick{position:absolute;left:0;top:0;width:30px;height:30px;margin:0;accent-color:var(--ok);cursor:pointer}body:not(.mode-plan) #pmSteps>li:not(.later) .part{position:relative;padding-left:40px;min-height:30px}body:not(.mode-plan) .part>.ck2:not(:has(>button:not([hidden]))){display:none}
+body:not(.mode-plan) .part.pok .ptx{color:var(--muted)}body:not(.mode-plan) #pmSteps>li.later .part>:is(.ptick,.pdone){display:none}
+.pdone,.pcount{flex:none;padding:3px 9px;border-radius:99px;background:var(--ok);color:#fff;font:700 .72rem var(--font-body);letter-spacing:0}.pdone[hidden]{display:none}.pdone.old{background:#b45309;border-radius:10px}
+.pcount{background:none;color:var(--ok);padding:0 0 0 8px;white-space:nowrap}
 #matT button.chk{margin:6px 0 2px 8px}#pmTools .tx button.chk{float:right;margin:0 0 4px 10px}html body.mode-plan #pmTools .onsite.todo{display:none!important}
 ol.steps li button.chk{float:right;margin:0 0 6px 10px}ol.steps li::after{content:"";display:block;clear:both}
 #detail button.suball,#termBody button.suball{margin:0 0 8px}
