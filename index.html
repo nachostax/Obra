@@ -3741,7 +3741,7 @@ function insideBar(pc) {
   const { ids, days } = leftInside(); if (!ids.length) return;
   const w = el('div', 'inbar'), n = ids.length, b = el('button', 'chk', 'Check them all'); b.type = 'button'; b.id = 'chkInside';
   b.addEventListener('click', () => { setChecks(ids, true); snack(n + ' checked.', 'Undo', () => setChecks(ids, false), 15000); });
-  w.append(el('span', '', `${n} thing${n === 1 ? '' : 's'} inside steps you already checked ${n === 1 ? 'is' : 'are'} still open (day${days.length === 1 ? '' : 's'} ${days.join(', ')}).`), b); pc.after(w);
+  w.append(el('span', '', `You checked these steps, but not all the items, tools and wiring steps in them: ${n} left, on day${days.length === 1 ? '' : 's'} ${days.join(', ')}.`), b); pc.after(w);
 }
 // what is still unchecked besides the steps themselves, by kind, so the count never looks wrong
 function leftLine(subs) {
