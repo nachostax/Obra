@@ -49,6 +49,7 @@
     if (Date.now() - S.ok > 45000) return ['red', 'Cache · ' + last, 'No answer from Drive for a while.'];
     return ['blue', 'Live ' + hhmm(S.ok), 'Live from Drive and everything you changed has been sent.' + (S.clock ? ' The clock of this device is ' + S.clock + ' min off: set it to automatic.' : '')];
   }
+  window.__castleSaved = () => !CONNECTED && !GAS ? ['dev', 'Saved on this device only. Connect it to save online.'] : qn ? ['wait', (S.err || !navigator.onLine ? 'Saved on this device. Goes online when there is signal: ' : 'Saving online: ') + qn + ' left'] : S.err || !navigator.onLine ? ['dev', 'Saved. No connection now, so changes from other devices may be missing.'] : S.ok ? ['ok', '✓ Everything is saved online · ' + hhmm(S.ok)] : ['wait', 'Checking what is saved online…'];
   function render() {
     if (!dot) { if (!document.body) return; dot = document.createElement('div');
       dot.style.cssText = 'position:fixed;top:max(8px,env(safe-area-inset-top));right:8px;z-index:99999;font:600 12px system-ui,sans-serif;color:#fff;background:rgba(20,24,28,.88);border-radius:16px;padding:6px 10px;display:flex;flex-direction:column;gap:6px;max-width:min(300px,calc(100% - 16px));box-shadow:0 2px 10px rgba(0,0,0,.3);cursor:pointer';
@@ -3712,10 +3713,11 @@ function toggleAll(ids, what) { const was = ids.filter(isChecked), on = was.leng
   if (!on) {   // everything is checked: one stray tap must not clear it all
     const k = ids.join(); if (toggleAll.arm !== k) { toggleAll.arm = k; clearTimeout(toggleAll.t); toggleAll.t = setTimeout(() => { toggleAll.arm = null; }, 6000); snack('Everything here is checked. Tap again to uncheck all ' + was.length + '.', '', null, 6000); return; } }
   toggleAll.arm = null;
+  if (!on) { uncheck(ch, ch.length + ' ' + what + ' no longer checked.'); return; }
   setChecks(ch, on); snack(ch.length + ' ' + what + (on ? ' checked.' : ' no longer checked.'), 'Undo', () => setChecks(ch, !on), 8000); }
 document.addEventListener('click', ev => {
   const b = ev.target.closest('button[data-chk],button[data-res],button[data-chkall]'); if (!b) return; ev.preventDefault(); ev.stopPropagation(); if (!window.__editMode) return;
-  if (b.dataset.res) { if (!isChecked(b.dataset.res)) setResearch(b.dataset.res, !isResearch(b.dataset.res)); } else if (b.dataset.chkall) toggleAll(JSON.parse(b.dataset.chkall), 'substeps'); else { const id = b.dataset.chk; setChecks([id], checkOld(id) || !isChecked(id)); }
+  if (b.dataset.res) { if (!isChecked(b.dataset.res)) setResearch(b.dataset.res, !isResearch(b.dataset.res)); } else if (b.dataset.chkall) toggleAll(JSON.parse(b.dataset.chkall), 'substeps'); else { const id = b.dataset.chk; if (isChecked(id) && !checkOld(id)) uncheck([id], subName(id) + ' no longer checked.'); else setChecks([id], true); }
 }, true);
 new MutationObserver(paintSubs).observe(document.body, { attributes: true, attributeFilter: ['class'] });   // Plan <-> Work
 const textMark = id => { const t = String(chkText(id) || '').replace(/\s+/g, ' ').trim(); let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
@@ -3730,21 +3732,37 @@ function goesWith(ids, again) {
     for (const t of day.tools || []) { const f = (t.for || []).filter(x => STEP[x]); if (f.length ? f.some(x => on.has(x)) && f.every(ok) : day.steps.every(st => ok(st.id))) out.add(t.id); } }
   return [...out].filter(id => !isResearch(id) && (!isChecked(id) || (again && checkOld(id))));
 }
+// unchecking always keeps a copy first and offers Undo, which puts back exactly what was there
+function uncheck(ids, text) {
+  const was = {}; ids.forEach(id => { was[id] = CHK[id].h || ''; }); if (window.__castleSnap) window.__castleSnap('before unchecking');
+  setChecks(ids, false); snack(text, 'Undo', () => setChecks(ids, true, was), 10000);
+}
+function savedLine() { let b = document.getElementById('savedLn'); if (!b) { b = el('div'); b.id = 'savedLn'; b.setAttribute('role', 'status'); } paintSaved(b); return b; }
+function paintSaved(b) { b = b || document.getElementById('savedLn'); if (!b) return; const [k, t] = window.__castleSaved ? window.__castleSaved() : ['dev', 'Saved on this device only.']; if (b.textContent !== t) b.textContent = t; b.className = k; }
+setInterval(() => { if (!document.hidden) paintSaved(); }, 1000);
 function checkStep(st) {
   if (isChecked(st.id) && !checkOld(st.id)) {   // undo: the step, and what was checked together with it in the same tap
     const at = CHK[st.id].at, day = Object.values(DAYSTEPS).find(d => d.steps.some(x => x.id === st.id)), tools = ((day && day.tools) || []).filter(t => !(t.for || []).length || t.for.includes(st.id)).map(t => t.id);
-    setChecks([st.id, ...[...insideOf(st), ...tools].filter(id => isChecked(id) && CHK[id].at === at)], false); return; }
+    uncheck([st.id, ...[...insideOf(st), ...tools].filter(id => isChecked(id) && CHK[id].at === at)], 'Step ' + st.id + ' is no longer checked.'); return; }
   const more = goesWith([st.id], true), fresh = [st.id, ...more].filter(id => !isChecked(id));
   setChecks([st.id, ...more], true);
   if (more.length) snack('Step ' + st.id + ' checked, with ' + more.length + ' thing' + (more.length === 1 ? '' : 's') + ' inside it.', 'Undo', () => setChecks(fresh, false), 8000);
 }
-// steps checked before this rule: one button for everything left open inside them, on every day
-function leftInside() { const ids = [], days = []; for (const d in DAYSTEPS) { const x = goesWith(DAYSTEPS[d].steps.filter(st => isChecked(st.id)).map(st => st.id)); if (x.length) { ids.push(...x); days.push(+d); } } return { ids: [...new Set(ids)], days }; }
-function insideBar(pc) {
-  const { ids, days } = leftInside(); if (!ids.length) return;
-  const w = el('div', 'inbar'), n = ids.length, b = el('button', 'chk', 'Check them all'); b.type = 'button'; b.id = 'chkInside';
-  b.addEventListener('click', () => { setChecks(ids, true); snack(n + ' checked.', 'Undo', () => setChecks(ids, false), 15000); });
-  w.append(el('span', '', `You checked these steps, but not all the items, tools and wiring steps in them: ${n} left, on day${days.length === 1 ? '' : 's'} ${days.join(', ')}.`), b); pc.after(w);
+// Once per project: steps checked before this rule bring what is inside them along. Left open: Research, whatever was unchecked after its step was checked, and the numbered parts of a step whose text changed since
+const FILLED = 'fix.inside'; let checksIn = false;
+function toFill() {
+  const out = new Set(), late = (id, at) => !CHK[id] || String(CHK[id].at || '') < at;
+  for (const d in DAYSTEPS) { const day = DAYSTEPS[d], on = day.steps.filter(st => isChecked(st.id));
+    for (const st of on) { const old = checkOld(st.id); insideOf(st).forEach(id => { if (!(old && /^p\./.test(id)) && late(id, CHK[st.id].at)) out.add(id); }); }
+    for (const t of day.tools || []) { const f = (t.for || []).filter(x => STEP[x] && !notNeeded(x)), u = f.length ? f : day.steps.map(st => st.id);
+      if (u.length && u.every(isChecked) && late(t.id, u.map(x => CHK[x].at).sort().pop())) out.add(t.id); } }
+  return [...out].filter(id => !isChecked(id) && !isResearch(id));
+}
+function fillOnce() {
+  if (!checksIn || CHK[FILLED] || !window.__editMode || !window.__castleSnap || !items.length) return;
+  const ids = toFill(); CHK[FILLED] = { id: FILLED, ok: false, at: new Date().toISOString(), h: '' }; saveChecks(); if (store) sendChecks([FILLED]).catch(() => {});
+  if (!ids.length) return;
+  window.__castleSnap('before filling in checked steps').then(() => { setChecks(ids, true); snack('The ' + ids.length + ' items, tools and wiring steps in the steps you had checked are now checked too.', 'Undo', () => setChecks(ids, false), 15000); });
 }
 // what is still unchecked besides the steps themselves, by kind, so the count never looks wrong
 function leftLine(subs) {
@@ -3768,7 +3786,7 @@ function connectChecks(db) {
     const seen = new Set(), up = [];
     for (const ch of snap.docChanges()) { const v = ch.doc.data(); if (!v || !v.id || ch.type === 'removed') continue; seen.add(v.id);
       const mine = CHK[v.id]; if (mine && String(mine.at || '') > String(v.at || '')) up.push(v.id); else CHK[v.id] = { id: v.id, ok: !!v.ok, at: v.at || '', h: v.h || '', r: !!v.r }; }
-    if (first) { first = false; for (const id in CHK) if (!seen.has(id)) up.push(id); }
+    if (first) { first = false; checksIn = true; for (const id in CHK) if (!seen.has(id)) up.push(id); }
     saveChecks(); softPM(); paintSubs(); if (up.length) sendChecks(up).catch(() => {});
   }, () => {});
 }
@@ -4221,13 +4239,13 @@ function renderPM() {
   const nc = checkedIn(d);
   let pc = document.getElementById('planChk');
   if (!pc) { pc = el('div'); pc.id = 'planChk'; ul.before(pc); }
-  pc.textContent = ''; document.querySelectorAll('.inbar').forEach(x => x.remove());
+  pc.textContent = '';
   if (window.__editMode) {
     const subs = daySubs(d), ns = subs.filter(isChecked).length, full = nc === total && ns === subs.length, line = full && total ? `All ${total} steps` + (subs.length ? ` and ${ns} substeps` : '') + ' checked' : `${nc} of ${total} steps checked` + leftLine(subs);
     stat.append(line + '. ');
     if (total) { const b = el('button', 'chk' + (full ? ' on' : ''), full ? '✓ Day checked' : 'Check whole day'); b.type = 'button'; b.id = 'chkDay'; b.title = 'Every step, shopping item, tool and wiring step of this day'; b.setAttribute('aria-pressed', String(full));
       b.addEventListener('click', () => toggleAll([...day.steps.map(x => x.id), ...subs], 'steps and substeps')); pc.append(el('span', '', line), b); }
-    insideBar(pc);
+    pc.after(savedLine()); setTimeout(fillOnce, 0);
   } else stat.append(`${done}/${total} steps ticked` + (nc ? ` · ${nc} checked. ` : '. '));
   if (blocks.size && !window.__editMode) stat.append(el('b', 'w', `⚠ ${blocks.size} earlier step${blocks.size > 1 ? 's' : ''} missing. `));
   const a = el('a', '', 'Open the checklist ↓'); a.href = '#pm'; stat.append(a);
@@ -5101,6 +5119,7 @@ window.__dbg = { camera, controls, items, EV, NOTES, openEv, closeEv, buildPdf, 
   $('snapList').addEventListener('toggle', () => { if ($('snapList').open) snapRows(); });
   setTimeout(() => takeSnap('', 3600e3), 9000); setInterval(() => { if (!document.hidden) takeSnap('', 3600e3); }, 600e3);
   document.addEventListener('visibilitychange', () => { if (document.hidden) takeSnap('', 3600e3); });
+  window.__castleSnap = why => takeSnap(why);
   window.__castleBefore = () => takeSnap('before changes from another device', 60e3);
   ['markPrev', 'markAll', 'markNone'].forEach(id => $(id).addEventListener('click', () => takeSnap('before a bulk change'), true));
   $('bakSave').addEventListener('click', () => { const s = state(); save('castle-road-backup-' + new Date().toISOString().slice(0, 10) + '.json', new Blob([JSON.stringify(Object.assign({ app: '7 Castle Road', at: new Date().toISOString() }, s))], { type: 'application/json' })); snapMsg('Saved: ' + sayCount(count(s)) + '. Photos are not in the file; they are in Drive.'); });
@@ -5713,8 +5732,8 @@ details.banner>summary::after{content:"▾";margin-left:auto;padding-left:10px}
 .mode-plan #pmSteps>li>.sid{justify-content:flex-start!important;text-align:left}
 html body.mode-plan #pmSteps>li[data-id][data-id].now>.sid{grid-column:1/-1}
 #matbar.solo:not([hidden]){display:block!important}
-#planChk,.inbar{display:none}
-.mode-plan .inbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;padding:10px 12px;border-radius:14px;background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--fg);font:600 .9rem var(--font-body)}.inbar button.chk,#planChk button.chk{flex:none;white-space:nowrap}
+#planChk,#savedLn{display:none}
+.mode-plan #savedLn{display:block;margin:-4px 0 12px;padding:0 4px;color:var(--muted);font:600 .82rem var(--font-body)}.mode-plan #savedLn.ok{color:var(--ok)}.mode-plan #savedLn.dev{color:var(--crit)}#planChk button.chk{flex:none;white-space:nowrap}
 .mode-plan #planChk{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px;padding:0 4px;color:var(--muted);font:600 .9rem var(--font-body)}
 /* Plan mode has one mark per step, "seen and agreed", at the top right; the "done" circle is for Work mode */
 html body.mode-plan #pmSteps>li[data-id]>input[type=checkbox],html body.mode-plan #pmTools>li>input[type=checkbox]{display:none!important}
