@@ -3718,6 +3718,31 @@ new MutationObserver(paintSubs).observe(document.body, { attributes: true, attri
 const textMark = id => { const t = String(chkText(id) || '').replace(/\s+/g, ' ').trim(); let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
 const isChecked = id => !!(CHK[id] && CHK[id].ok);
 const checkOld = id => isChecked(id) && !!CHK[id].h && CHK[id].h !== textMark(id);   // still checked, but the wording is different now
+// Checking a step also checks what is inside it: its numbered parts, shopping items and wiring steps, and a tool once every step that uses it is checked. Anything marked Research stays open
+const insideOf = st => [...partIds(st), ...matIds(st), ...wiringIds(st)];
+function goesWith(ids, again) {
+  const on = new Set(ids), ok = id => on.has(id) || isChecked(id) || notNeeded(id), out = new Set();
+  for (const d in DAYSTEPS) { const day = DAYSTEPS[d], mine = day.steps.filter(st => on.has(st.id)); if (!mine.length) continue;
+    mine.forEach(st => insideOf(st).forEach(x => out.add(x)));
+    for (const t of day.tools || []) { const f = (t.for || []).filter(x => STEP[x]); if (f.length ? f.some(x => on.has(x)) && f.every(ok) : day.steps.every(st => ok(st.id))) out.add(t.id); } }
+  return [...out].filter(id => !isResearch(id) && (!isChecked(id) || (again && checkOld(id))));
+}
+function checkStep(st) {
+  if (isChecked(st.id) && !checkOld(st.id)) {   // undo: the step, and what was checked together with it in the same tap
+    const at = CHK[st.id].at, day = Object.values(DAYSTEPS).find(d => d.steps.some(x => x.id === st.id)), tools = ((day && day.tools) || []).filter(t => !(t.for || []).length || t.for.includes(st.id)).map(t => t.id);
+    setChecks([st.id, ...[...insideOf(st), ...tools].filter(id => isChecked(id) && CHK[id].at === at)], false); return; }
+  const more = goesWith([st.id], true), fresh = [st.id, ...more].filter(id => !isChecked(id));
+  setChecks([st.id, ...more], true);
+  if (more.length) snack('Step ' + st.id + ' checked, with ' + more.length + ' thing' + (more.length === 1 ? '' : 's') + ' inside it.', 'Undo', () => setChecks(fresh, false), 8000);
+}
+// steps checked before this rule: one button for everything left open inside them, on every day
+function leftInside() { const ids = [], days = []; for (const d in DAYSTEPS) { const x = goesWith(DAYSTEPS[d].steps.filter(st => isChecked(st.id)).map(st => st.id)); if (x.length) { ids.push(...x); days.push(+d); } } return { ids: [...new Set(ids)], days }; }
+function insideBar(pc) {
+  const { ids, days } = leftInside(); if (!ids.length) return;
+  const w = el('div', 'inbar'), n = ids.length, b = el('button', 'chk', 'Check them all'); b.type = 'button'; b.id = 'chkInside';
+  b.addEventListener('click', () => { setChecks(ids, true); snack(n + ' checked.', 'Undo', () => setChecks(ids, false), 15000); });
+  w.append(el('span', '', `${n} thing${n === 1 ? '' : 's'} inside steps you already checked ${n === 1 ? 'is' : 'are'} still open (day${days.length === 1 ? '' : 's'} ${days.join(', ')}).`), b); pc.after(w);
+}
 // what is still unchecked besides the steps themselves, by kind, so the count never looks wrong
 function leftLine(subs) {
   const left = subs.filter(id => !isChecked(id)), n = re => left.filter(id => re.test(id)).length, say = (c, one, many) => c ? [c + ' ' + (c === 1 ? one : many)] : [];
@@ -3766,7 +3791,7 @@ function checkUI(st, sid) {   // Plan mode: one small button. Work mode: a quiet
   if (!window.__editMode) { if (ok) { const m = el('span', 'chkmark', '✓ Approved'); m.title = 'Approved: you checked this step in Plan view' + (old ? '; its text has changed since' : ''); m.setAttribute('role', 'img'); m.setAttribute('aria-label', m.title); sid.append(m); } return; }
   const b = el('button', 'chk' + (ok ? ' on' : ''), ok ? '✓ Checked' : 'Check'); b.type = 'button'; b.setAttribute('aria-pressed', String(ok));
   b.setAttribute('aria-label', 'Step ' + st.id + (ok ? ' is checked. Tap to undo' : ': mark as checked'));
-  b.addEventListener('click', ev => { ev.stopPropagation(); setChecks([st.id], old ? true : !ok); });
+  b.addEventListener('click', ev => { ev.stopPropagation(); checkStep(st); });
   const w = el('span', 'ck2'); if (!ok) w.append(resBtn(st.id)); w.append(b); sid.append(w); if (old) { const n = el('span', 'chkold', 'text changed since'); n.title = 'Tap Checked again when you are happy with the new wording'; sid.append(n); }
 }
 // Before the works start, "complete" was used to mean "checked": turn those ticks into checks, once, with Undo
@@ -4193,12 +4218,13 @@ function renderPM() {
   const nc = checkedIn(d);
   let pc = document.getElementById('planChk');
   if (!pc) { pc = el('div'); pc.id = 'planChk'; ul.before(pc); }
-  pc.textContent = '';
+  pc.textContent = ''; document.querySelectorAll('.inbar').forEach(x => x.remove());
   if (window.__editMode) {
     const subs = daySubs(d), ns = subs.filter(isChecked).length, full = nc === total && ns === subs.length, line = full && total ? `All ${total} steps` + (subs.length ? ` and ${ns} substeps` : '') + ' checked' : `${nc} of ${total} steps checked` + leftLine(subs);
     stat.append(line + '. ');
     if (total) { const b = el('button', 'chk' + (full ? ' on' : ''), full ? '✓ Day checked' : 'Check whole day'); b.type = 'button'; b.id = 'chkDay'; b.title = 'Every step, shopping item, tool and wiring step of this day'; b.setAttribute('aria-pressed', String(full));
       b.addEventListener('click', () => toggleAll([...day.steps.map(x => x.id), ...subs], 'steps and substeps')); pc.append(el('span', '', line), b); }
+    insideBar(pc);
   } else stat.append(`${done}/${total} steps ticked` + (nc ? ` · ${nc} checked. ` : '. '));
   if (blocks.size && !window.__editMode) stat.append(el('b', 'w', `⚠ ${blocks.size} earlier step${blocks.size > 1 ? 's' : ''} missing. `));
   const a = el('a', '', 'Open the checklist ↓'); a.href = '#pm'; stat.append(a);
@@ -5684,7 +5710,8 @@ details.banner>summary::after{content:"▾";margin-left:auto;padding-left:10px}
 .mode-plan #pmSteps>li>.sid{justify-content:flex-start!important;text-align:left}
 html body.mode-plan #pmSteps>li[data-id][data-id].now>.sid{grid-column:1/-1}
 #matbar.solo:not([hidden]){display:block!important}
-#planChk{display:none}
+#planChk,.inbar{display:none}
+.mode-plan .inbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;padding:10px 12px;border-radius:14px;background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--fg);font:600 .9rem var(--font-body)}.inbar button.chk,#planChk button.chk{flex:none;white-space:nowrap}
 .mode-plan #planChk{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px;padding:0 4px;color:var(--muted);font:600 .9rem var(--font-body)}
 /* Plan mode has one mark per step, "seen and agreed", at the top right; the "done" circle is for Work mode */
 html body.mode-plan #pmSteps>li[data-id]>input[type=checkbox],html body.mode-plan #pmTools>li>input[type=checkbox]{display:none!important}
