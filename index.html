@@ -1104,6 +1104,16 @@ body.exopen .wrap{padding-bottom:50dvh}
 .jtl li button span{display:inline-flex!important;align-items:center;gap:4px;margin:0!important;font-size:.78rem;font-weight:600;padding:1px 8px;border-radius:99px;background:color-mix(in srgb,var(--fg) 8%,transparent)}
 .jtl li.next button span{background:var(--yel);color:#111}.jtl li.ok button span{background:color-mix(in srgb,var(--ok) 22%,transparent);color:var(--ok)}
 .jtl li>div{font-size:.88rem;line-height:1.45;margin-top:2px;color:var(--muted)}
+.jtl li.quiet{display:none}.jtl.all li.quiet{display:block}
+.jtl li button .jname{flex:1 0 100%;color:var(--fg);font-weight:700;font-size:.95rem;line-height:1.3}
+.jtl li button span.chkd{background:color-mix(in srgb,var(--ok) 22%,transparent);color:var(--ok)}.jtl li button span.part,.jtl li button span.res{background:var(--yel);color:#111}
+.jtl li>div.jmine{color:var(--fg);margin:4px 0;overflow-wrap:anywhere}.jtl .jnone{margin:4px 0;color:var(--muted)}
+.jtl .jmore{width:100%;min-height:44px;margin:4px 0 6px;padding:6px 12px;border:1.5px solid var(--line);border-radius:12px;background:none;color:var(--accent);font:700 .88rem var(--font-body);cursor:pointer}
+.jtl svg.cico,.jbuy svg.cico{display:inline-block!important;vertical-align:-.15em;margin:0 4px 0 0!important}
+.jbuy{margin:8px 0;padding:10px 12px;border-radius:14px;background:color-mix(in srgb,var(--fg) 5%,transparent)}.jbuy>b{font-size:.9rem}
+.jbuy ul{list-style:none;margin:4px 0 0;padding:0}.jbuy li{padding:6px 0;font-size:.9rem;line-height:1.35}.jbuy li a{font-weight:700}.jbuy small{display:block;color:var(--muted);font-size:.8rem;margin-top:2px}
+.jbuy small button{border:0;background:none;padding:6px 0;margin:-6px 0;color:var(--accent);font:700 .8rem var(--font-body);cursor:pointer;text-decoration:underline}
+body:not(.mode-plan) #detail .jbuy{display:none}
 .jp{display:inline-flex;align-items:center;gap:4px;padding:1px 8px!important;margin-left:4px}
 /* "where it belongs" chips */
 #elchips{gap:8px!important;padding:2px 0 8px!important}
@@ -1381,7 +1391,7 @@ function pstep(dir) { const L = lis(), i = L.findIndex(l => l.dataset.id === (se
 window.__planOpen = planOpen; window.__planClose = planClose;
 // Plan mode: tapping a part in the 3D model (no card open) opens the panel with that part's full history + electrician diagram
 window.__planElementOpen = i => { if (!window.__editMode || openId !== null) return;
-  exId.innerHTML = '<b>' + (i.tag ? i.tag + ' · ' : '') + (i.title || '') + '</b> <span style="font-weight:600;opacity:.7">· every step, and the diagram</span>';
+  exId.innerHTML = '<b>' + (i.tag ? i.tag + ' · ' : '') + (i.title || '') + '</b> <span style="font-weight:600;opacity:.7">· history and diagram</span>';
   exTx.textContent = ''; chips.textContent = '';
   explain.classList.remove('peek'); explain.classList.add('open'); document.body.classList.add('exopen'); explain.scrollTop = 0; menuTop(); };
 const backToTasks = () => { const id = openId; planClose(); if (window.__clearSel3d) window.__clearSel3d(); if (window.__clearFocus) window.__clearFocus();
@@ -2668,7 +2678,7 @@ document.addEventListener('click', async e => {
 
 
 function infoHTML(i) {
-  return `<h2><span class="tag" style="background:var(${colVar[i.layer] || '--accent'})">${i.tag}</span> ${i.title}${i.link ? ` <a class="xl" href="${i.link}" target="_blank" rel="noopener" title="${(i.linkText || 'Open the shop page').replace(/"/g, '&quot;')}" aria-label="Open the shop page"><svg class="xlico" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>` : ''}</h2>` +
+  return `<h2><span class="tag" style="background:var(${colVar[i.layer] || '--accent'})">${i.tag}</span> ${i.title}${i.link && !listed(i) ? ` <a class="xl" href="${i.link}" target="_blank" rel="noopener" title="${(i.linkText || 'Open the shop page').replace(/"/g, '&quot;')}" aria-label="Open the shop page"><svg class="xlico" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>` : ''}</h2>` +
     (i.cab ? `<p class="cabline"><span class="cabtype">${i.cab.type.t}</span><br>${i.cab.type.n}<br>From <b>${i.cab.from}</b> → to <b>${i.cab.to}</b></p>` : '') + `<p>${i.body}</p>` +
     (typeof jobHTML === 'function' && i.tag ? jobHTML(i.tag, i) : '');
 }
@@ -2684,18 +2694,39 @@ function stepsFor(i) {
 }
 function jumpHTML(i) {
   const hit = stepsFor(i); if (!hit.length) return '';
-  const PL = planView(), dn = x => PL ? x.day <= buildDay : isDone(x.id);
-  const nxt = PL ? null : hit.find(x => !isDone(x.id)), nm = (i.title || i.tag || 'This item');
-  const row = x => { const st = dn(x) ? 'ok' : x === nxt ? 'next' : 'later', lab = PL ? (st === 'ok' ? '✔ done by this day' : '○ not yet (later)') : st === 'ok' ? '✔ done' : st === 'next' ? '● next' : '○ later';
-    const o = PLAN.mats.some(m => m.order === x.id) ? ' <span class="jp">🛒 ordered</span>' : '', r = PLAN.mats.some(m => m.recv === x.id) ? ' <span class="jp">📦 arrives</span>' : '';
-    return `<li class="${st}"><button type="button" data-jump="${x.id}"><b>Day ${x.day} · ${x.id}</b> <span>${lab}</span></button>${PL ? `<div style="font-size:11px;font-weight:700;opacity:.7;margin:2px 0">${(DAYS[x.day] || ['Day ' + x.day])[0]}</div>` : ''}<div>${PL ? stepText(x) : String(x.t).slice(0, 110) + (x.t.length > 110 ? '…' : '')}${o}${r}</div></li>`; };
-  const done = hit.filter(dn).length;
-  return `<div class="jtl"><b>${PL ? nm + ' · full history: ' + done + ' of ' + hit.length + ' steps done by this day' : nm + ': ' + done + ' of ' + hit.length + ' steps done on site'}</b><ol>${hit.map(row).join('')}</ol></div>`;
+  // The history shows only the steps that say something: really ticked done, started, checked, marked Research, or with a note, a measurement or a photo.
+  // The others stay in the list, hidden behind one button. The day on the slider never makes a step "done" here.
+  const names = window.__stepNames || {};
+  const row = x => {
+    const N = NOTES[x.id] || {}, note = String(N.text || '').trim(), meas = (N.meas || []).filter(hasM), pics = evFor(x.id).length, parts = partIds(x);
+    const done = !!ticks[x.id], some = parts.filter(p => ticks[p]).length, chkd = parts.filter(isChecked).length, res = isResearch(x.id) || parts.some(isResearch);
+    const tags = [done ? ['ok', '✔ done'] : some ? ['part', some + ' of ' + parts.length + ' parts done'] : ['', notNeeded(x.id) ? 'not needed' : '○ not done yet']];
+    if (isChecked(x.id)) tags.push(['chkd', '✓ checked']); else if (chkd) tags.push(['chkd', chkd + ' of ' + parts.length + ' parts checked']);
+    if (res) tags.push(['res', 'Research']);
+    const o = PLAN.mats.some(m => m.order === x.id) ? ' <span class="jp">🛒 order</span>' : '', r = PLAN.mats.some(m => m.recv === x.id) ? ' <span class="jp">📦 delivery</span>' : '';
+    const mine = [note ? '📝 ' + esc(note).replace(/\n/g, '<br>') : '', ...meas.map(m => '📏 ' + esc(measLine(m))), pics ? '📷 ' + pics + (pics === 1 ? ' photo' : ' photos') : ''].filter(Boolean);
+    const show = done || some || chkd || res || isChecked(x.id) || mine.length;
+    return { done, show, html: `<li class="${done ? 'ok' : ''}${show ? '' : ' quiet'}"><button type="button" data-jump="${x.id}"><b>Day ${x.day} · ${x.id}</b>${tags.map(t => ` <span class="${t[0]}">${t[1]}</span>`).join('')}${names[x.id] ? `<strong class="jname">${esc(names[x.id][0])}</strong>` : ''}</button>${mine.length ? `<div class="jmine keep">${mine.join('<br>')}</div>` : ''}<div>${planView() ? stepText(x) : String(x.t).slice(0, 110) + (x.t.length > 110 ? '…' : '')}${o}${r}</div></li>` }; };
+  const rows = hit.map(row), done = rows.filter(r => r.done).length, off = rows.filter(r => !r.show).length;
+  return `<div class="jtl"><b>History: ${done} of ${hit.length} steps done on site</b>${off === hit.length ? '<p class="jnone">Nothing done, checked or noted here yet.</p>' : ''}<ol>${rows.map(r => r.html).join('')}</ol>${off ? `<button type="button" class="jmore" aria-expanded="false" data-n="${off}">${jmoreText(off, false)}</button>` : ''}</div>`;
+}
+const jmoreText = (n, open) => open ? 'Hide the steps with nothing done or noted' : `Show ${n} hidden ${n === 1 ? 'step' : 'steps'} (nothing done or noted yet)`;
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('.jmore'); if (!b) return;
+  const open = b.parentElement.classList.toggle('all'); b.setAttribute('aria-expanded', String(open)); b.textContent = jmoreText(+b.dataset.n, open); });
+// What to buy for this part, straight from the shopping list, each with its shop page and the step where it is ordered
+const buyMats = i => { const keys = [i.tag, i.cab && i.cab.id, i.id].filter(Boolean); return PLAN.mats.filter(m => !isDone('x.' + m.id) && keys.some(k => matTargets(m).has(k))); };
+const listed = i => { const page = u => String(u || '').split('/').pop().toLowerCase(); return buyMats(i).some(m => page(m.url) === page(i.link)); };   // its shop page is already one of the lines below, so the title needs no second link
+function buyHTML(i) {
+  const ms = buyMats(i).sort((a, b) => ACCESSORY.test(a.item) - ACCESSORY.test(b.item));   // the part itself first, then its fixings
+  if (!ms.length) return '';
+  const li = m => { const n = esc(String(m.item).split(/ \(|: /)[0]), url = /^https?:\/\//.test(m.url || '') ? esc(m.url) : '';
+    return `<li>${url ? `<a href="${url}" target="_blank" rel="noopener">${n} ↗</a>` : `<b>${n}</b>`}<small>${esc(m.shop || 'Other')} · ×${m.qty} on the list for the whole house${isDone('o.' + m.id) ? ' · ✓ ordered' : ''}${STEP[m.order] ? ` · <button type="button" data-jump="${m.order}">step ${m.order}</button>` : ''}</small></li>`; };
+  return `<div class="jbuy"><b>🛒 On the shopping list for this part</b><ul>${ms.map(li).join('')}</ul></div>`;
 }
 detail.addEventListener('click', e => { const b = e.target.closest('[data-jump]'); if (b) { jump(b.dataset.jump); } });
 function show(i) {
   { const st = FOCUS_SID && STEP[FOCUS_SID], own = st && (st.els || []).length ? items.some(it => it.lab && it.lab.userData.info === i && st.els.includes(elKey(it))) : true; detail.dataset.foreign = own ? '' : '1'; }
-  detail.innerHTML = `<h2><span class="tag" style="background:var(${colVar[i.layer] || '--accent'})">${i.tag}</span> ${i.title}${i.link ? ` <a class="xl" href="${i.link}" target="_blank" rel="noopener" title="${(i.linkText || 'Open the shop page').replace(/"/g, '&quot;')}" aria-label="Open the shop page"><svg class="xlico" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>` : ''}</h2>` + jumpHTML(i) +
+  detail.innerHTML = `<h2><span class="tag" style="background:var(${colVar[i.layer] || '--accent'})">${i.tag}</span> ${i.title}${i.link && !listed(i) ? ` <a class="xl" href="${i.link}" target="_blank" rel="noopener" title="${(i.linkText || 'Open the shop page').replace(/"/g, '&quot;')}" aria-label="Open the shop page"><svg class="xlico" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>` : ''}</h2>` + buyHTML(i) + jumpHTML(i) +
     (i.cab ? `<p class="cabline"><span class="cabtype">${i.cab.type.t}</span><br>${i.cab.type.n}<br>From <b>${i.cab.from}</b> → to <b>${i.cab.to}</b></p>` : '') + `<p>${i.body}</p>` +
     jobHTML(i.tag, i);
   if (window.__planDetail) window.__planDetail();
@@ -4305,7 +4336,7 @@ function termCard(k) {
   const g = gloss()[k]; if (!g) return;
   const pop = document.getElementById('termPop');
   const tb = document.getElementById('termBody'); tb.innerHTML = infoHTML(g.info);
-  const h2 = tb.querySelector('h2'); if (h2) h2.insertAdjacentHTML('afterend', jumpHTML(g.info));
+  const h2 = tb.querySelector('h2'); if (h2) h2.insertAdjacentHTML('afterend', buyHTML(g.info) + jumpHTML(g.info));
   linkifyEl(tb);
   const btn = document.getElementById('termShow'); btn.hidden = !g.lab || tour.indexOf(g.lab) < 0;
   btn.onclick = () => showIn3D(g.lab);
@@ -5894,7 +5925,7 @@ window.__showEl = (it, fly) => { const i = tour.indexOf(it.lab), offSite = (it.k
   if (!task || !topbar) return;
   let on = false, day = 0, sel = null, backDay = 0; const pdone = new Set();
   const plan = mkE('div'); plan.id = 'plan';
-  plan.innerHTML = '<div class="pbanner"><b>🗺 PLANNING MODE · PREVIEW ONLY</b><small>Everything up to the chosen day is shown as built. Tap any part to see its full history. Nothing here is ticked, saved, sent to Drive or written to the spreadsheet. Your real progress is untouched.</small><button type="button" id="pExit">← Back to real work</button></div>' +
+  plan.innerHTML = '<div class="pbanner"><b>🗺 PLANNING MODE · PREVIEW ONLY</b><small>Everything up to the chosen day is shown as built. Tap any part to see its history. Nothing here is ticked, saved, sent to Drive or written to the spreadsheet. Your real progress is untouched.</small><button type="button" id="pExit">← Back to real work</button></div>' +
     '<div class="pctl"><button type="button" id="pPrevDay" aria-label="Previous day">◀</button><input type="range" id="pDay" min="0" max="16" step="1" aria-label="Planning day"><button type="button" id="pNextDay" aria-label="Next day">▶</button><div class="ptitle" id="pTitle"></div></div>' +
     '<div class="pnav"><button type="button" id="pBack">◀ Previous step</button><button type="button" id="pDone" class="pdone">☑ Done (preview) · next</button><button type="button" id="pNext">Next step ▶</button></div>' +
     '<details id="pTools" open><summary>🧰 Tools for this day <span class="pmnote">(preview ticks, not saved)</span></summary><ul id="pToolList"></ul></details><div id="pChips"></div><div id="pDiagram"></div><h3 style="margin:4px 0">All steps this day <span class="pmnote">(preview ticks are not saved)</span></h3><ul id="pList"></ul>';
