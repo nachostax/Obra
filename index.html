@@ -582,6 +582,18 @@ h1 { font-size: 1.35rem; margin: 0; letter-spacing: -0.01em; text-wrap: balance;
 #termX { position: absolute; top: 8px; right: 10px; width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--fg); font-size: 1.4rem; line-height: 1; cursor: pointer; }
 .termcard #termShow { display: block; width: calc(100% - 56px); min-height: 48px; margin: 0 0 14px; font: 700 1rem var(--font-body); padding: 10px 14px; border: 0; border-radius: 12px; background: #ff6d00; color: #111; cursor: pointer; }
 .termcard #termShow[hidden] { display: none; }
+#runKey { position: absolute; left: 56px; right: 8px; bottom: 8px; z-index: 32; padding: 6px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--fg); box-shadow: 0 2px 8px rgba(0,0,0,.18); }
+#runKey[hidden] { display: none; }
+#runKey .rk { display: flex; gap: 5px; }
+#runKey button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex: 1 1 0; min-width: 0; min-height: 40px; padding: 4px 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--fg); font: 700 .82rem var(--font-body); cursor: pointer; }
+#runKey button[aria-pressed=true] { background: #14171a; color: #fff; border-color: #14171a; }
+#runKey i { flex: none; width: 11px; height: 11px; border-radius: 50%; border: 1px solid #fff; }
+#runKey p { margin: 5px 2px 0; font-size: .78rem; line-height: 1.3; }
+.runlab { padding: 2px 7px; border-radius: 99px; border: 1.5px solid #fff; color: #fff; font: 700 12px var(--font-body); white-space: nowrap; pointer-events: none; }
+body.runs .pickring { visibility: hidden; }
+.runlab.hole { width: 18px; height: 18px; padding: 0; line-height: 17px; text-align: center; box-sizing: border-box; font-size: 11px; background: #fff !important; color: #111; border: 2px solid #111; }
+@media (min-width: 900px) { #runKey { bottom: 70px; right: auto; width: min(480px, calc(100% - 64px)); box-sizing: border-box; } }
+body.mapwide #runKey { bottom: 70px; }
 .pickring { width: 0; height: 0; pointer-events: none !important; }
 .pickring i { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; border-radius: 50%; box-sizing: border-box; border: 3px solid #ff6d00; animation: pickring 1.4s ease-out infinite; }
 .pickring i + i { animation: none; border-width: 2px; opacity: .9; }
@@ -1483,6 +1495,7 @@ renderer.domElement.addEventListener('webglcontextrestored', () => { window.__la
 stage.appendChild(renderer.domElement);
 const labelRenderer = new CSS2DRenderer();
 labelRenderer.domElement.style.position = 'absolute';
+labelRenderer.domElement.style.zIndex = '1';   // names and rings stay under the buttons and panels
 labelRenderer.domElement.style.inset = '0';
 labelRenderer.domElement.style.pointerEvents = 'none';
 stage.appendChild(labelRenderer.domElement);
@@ -2779,6 +2792,7 @@ function applyVisibility() {
     }
   }
   matFloorNote();
+  drawRuns();
 }
 // One floor chosen: say that the selected item also goes on other floors, with a button to see them
 function matFloorNote() {
@@ -3038,6 +3052,73 @@ for (const [id, at, a, b, big] of WAITS) {
 const RUN_AT = {}; for (const d of PLAN.days) for (const st of d.steps) for (const e of st.els || []) if (!(e in RUN_AT)) RUN_AT[e] = STEPN[st.id];
 const focusN = () => FOCUS_SID && FOCUS_SID in STEPN ? STEPN[FOCUS_SID] : -1;
 function runSoFar() { const c = items.find(i => i.kind === 'cab' && i.id === 'C10'), n = focusN(), u = n >= STEPN['6.06'] && n < STEPN['7.01'] ? 14 : 0; if (c && (c.upTo || 0) !== u) { c.upTo = u; c.place(); try { applyHighlight(); } catch (e) {} } }
+// ---------- PLANNED RUNS: a step that only MARKS holes shows, dashed, the whole route of every cable that will use them, because none is run yet.
+// step id -> [cable, colour, its holes in order, where its name sits when all are shown]. The routes are the cables' own (addCable), so they can never disagree with the later steps.
+const RUNHOLE = { F: ['floor', 9.78, 0.975, FLOOR[1] + 0.045], NS: ['noggin, street side', 9.78, 0.975, FLOOR[1] + 1.245], ND: ['noggin, door side', 9.72, 1.0, FLOOR[1] + 1.245], KT: ['king stud, top', 9.6375, 1.0, CEIL[1] - 0.075], KL: ['king stud, lower', 9.6375, 1.0, CEIL[1] - 0.135],
+  AT: ['first middle stud, top', 10.2375, 1.0, CEIL[1] - 0.075], AL: ['first middle stud, lower', 10.2375, 1.0, CEIL[1] - 0.135], BL: ['second middle stud, lower', 10.8375, 1.0, CEIL[1] - 0.135], DT: ['short stud over the door, top', 9.13, 1.0, CEIL[1] - 0.075], DL: ['short stud over the door, lower', 9.13, 1.0, CEIL[1] - 0.135] };   // the 10 holes, same places as in buildShell
+const PLANRUNS = { '6.01': [
+  ['C6', 0xe02020, 'F NS AT', V(10.70, 0.72, 4.97)],
+  ['C8', 0xe08600, 'AT KT DT', V(10.70, 1.75, 4.97)],
+  ['C10', 0xa21caf, 'F NS KT DT', V(8.05, 0.04, 5.9)],
+  ['E5', 0x0f8a3c, 'DL KL', V(8.64, 2.2, 4.97)],
+  ['③ new → SW-L', 0x1f6fff, 'BL AL ND', V(11.33, 0.65, 4.95)]] };
+const RUNS = { R: 0.02, g: new THREE.Group(), sid: null, one: null, key: '', el: null, pick: null }; scene.add(RUNS.g);
+const runShort = id => id.split(' ')[0];
+function runLabel(text, col, P, cls) { const e = document.createElement('div'); e.className = 'runlab noalias' + (cls || ''); e.textContent = text; e.style.background = col; const o = new CSS2DObject(e); o.position.copy(toWorld(P)); RUNS.g.add(o); }
+function drawRuns() {
+  const sid = !MATSEL && PLANRUNS[FOCUS_SID] ? FOCUS_SID : null;
+  const R = sid ? PLANRUNS[sid].map(r => [...r, items.find(i => i.kind === 'cab' && i.id === r[0])]).filter(r => r[4]) : [];
+  if (RUNS.sid !== sid) { RUNS.sid = sid; RUNS.one = null; if (sid) setTimeout(() => { if (RUNS.sid === sid) frameRuns(); }, 60); }   // opening the step: move back until every route fits
+  const P = PICK && PICK.force && PICK.it && PICK.it.id;   // a cable tapped in the wording is picked here too
+  if (P !== RUNS.pick) { RUNS.pick = P; if (P && R.some(r => r[0] === P)) RUNS.one = P; }
+  document.body.classList.toggle('runs', !!R.length && !(PICK && PICK.force));   // the rings mark the middle of each timber: hidden here, they look like holes
+  const key = [sid, RUNS.one, explode, floorView, RUNS.R].join('|'); if (key === RUNS.key) return; RUNS.key = key;
+  for (const o of [...RUNS.g.children]) { RUNS.g.remove(o); if (o.isInstancedMesh) { o.geometry.dispose(); o.material.dispose(); o.dispose(); } }
+  const up = new THREE.Vector3(0, 1, 0), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+  for (const [id, c, holes, at, cab] of R) {
+    const off = RUNS.one && RUNS.one !== id, DASH = 0.13, STEPL = 0.2, dash = [], col = '#' + c.toString(16).padStart(6, '0');
+    let left = 0;   // distance to the next dash, carried round the corners
+    for (let i = 0; i < cab.pts.length - 1; i++) {
+      const p = cab.pts[i], q = cab.pts[i + 1]; if (floorView !== null && floorOf(p.h) !== floorView && floorOf(q.h) !== floorView) continue;
+      const a = toWorld(p), d = toWorld(q).sub(a), len = d.length(); if (len < 1e-4) continue; d.divideScalar(len);
+      let s = left; for (; s < len; s += STEPL) dash.push([a.clone().addScaledVector(d, Math.min(len, s + DASH / 2)), d]);
+      left = s - len;
+    }
+    // drawn twice: solid where you can see it, fainter through whatever stands in front (stairs, doors), so no part of the route is lost
+    for (const [hid, op] of off ? [[false, 0.12]] : [[true, 0.45], [false, 1]]) {
+      const m = new THREE.InstancedMesh(new THREE.CylinderGeometry(RUNS.R, RUNS.R, DASH, 8), new THREE.MeshBasicMaterial({ color: c, transparent: op < 1, opacity: op, depthTest: !hid, depthWrite: !hid && !off }), dash.length);
+      dash.forEach(([p, d], i) => m.setMatrixAt(i, M.compose(p, Q.setFromUnitVectors(up, d), one))); m.instanceMatrix.needsUpdate = true; m.frustumCulled = false; m.renderOrder = hid ? 5 : 6; RUNS.g.add(m);
+    }
+    const onF = p => floorView === null || floorOf(p.h) === floorView;
+    if (!RUNS.one && onF(at)) runLabel(runShort(id), col, at);
+    if (RUNS.one === id) holes.split(' ').forEach((h, i) => { const p = V(...RUNHOLE[h].slice(1)); if (onF(p)) runLabel(i + 1, col, p, ' hole'); });
+    if (RUNS.one === id) [cab.pts[0], cab.pts[cab.pts.length - 1]].forEach((p, i) => { if (onF(p)) runLabel(window.aliasText(CMETA[id][1 + i]), col, p); });
+  }
+  runKey(R); window.__labDirty = true;
+}
+function runKey(R) {   // the key over the 3D view: one button per cable, tap it to see that route alone
+  let k = RUNS.el; if (!R.length) { if (k) k.hidden = true; return; }
+  if (!k) { k = RUNS.el = document.createElement('div'); k.id = 'runKey'; k.className = 'noalias'; document.getElementById('stage').appendChild(k);
+    k.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; RUNS.one = b.dataset.run && b.dataset.run !== RUNS.one ? b.dataset.run : null; if (PICK && PICK.force) { clearSel(); } drawRuns(); frameRuns(); }); }
+  k.hidden = false;
+  const r = R.find(x => x[0] === RUNS.one), al = t => window.aliasText(t);
+  k.innerHTML = '<div class="rk">' + `<button type="button" data-run="" aria-pressed="${!r}">All</button>` + R.map(x => `<button type="button" data-run="${x[0]}" aria-pressed="${x === r}"><i style="background:#${x[1].toString(16).padStart(6, '0')}"></i>${runShort(x[0])}</button>`).join('') + '</div><p>' +
+    (r ? `<b>${runShort(r[0])}: ${al(CMETA[r[0]][1])} → ${al(CMETA[r[0]][2])}.</b> Holes: ${r[2].split(' ').map((h, i) => `<b>${i + 1}</b> ${RUNHOLE[h][0]}`).join(' · ')}.` : '<b>Planned, not run yet.</b> Tap a cable to follow it.') + '</p>';
+}
+function frameRuns() {   // keep the direction you are looking from; centre the route in the part of the view that no panel covers, as close as it fits
+  const R = PLANRUNS[RUNS.sid]; if (!R) return; const P = [];
+  for (const r of R) if (!RUNS.one || r[0] === RUNS.one) { const c = items.find(i => i.kind === 'cab' && i.id === r[0]); if (c) for (const p of c.pts) if (floorView === null || floorOf(p.h) === floorView) P.push(toWorld(p)); }
+  const S = stage.getBoundingClientRect(); if (!P.length || !S.height) return;
+  const K = RUNS.el && RUNS.el.getBoundingClientRect(), O = stage.querySelector('.overlay'), o = O && O.getBoundingClientRect();
+  const x0 = o && o.height > 150 && o.width < S.width / 2 ? o.right - S.left : 0, y0 = 58, y1 = K && K.height ? K.top - S.top : S.height, w = Math.max(80, S.width - x0 - 70), hh = Math.max(80, y1 - y0 - 50);
+  const dir = camera.position.clone().sub(controls.target).normalize(), rt = new THREE.Vector3().crossVectors(camera.up, dir).normalize(), up = new THREE.Vector3().crossVectors(dir, rt);
+  const mid = v => { const a = P.map(p => p.dot(v)); return (Math.min(...a) + Math.max(...a)) / 2; }, cx = mid(rt), cy = mid(up), cz = mid(dir), t = Math.tan(camera.fov * Math.PI / 360), tx = t * w / S.height, ty = t * hh / S.height;
+  let dist = 3; for (const p of P) dist = Math.max(dist, p.dot(dir) - cz + Math.max(Math.abs(p.dot(rt) - cx) / tx, Math.abs(p.dot(up) - cy) / ty));
+  const px = 2 * dist * t / S.height, dx = (x0 + S.width) / 2 - S.width / 2, dy = (y0 + y1) / 2 - S.height / 2;
+  controls.target.set(0, 0, 0).addScaledVector(rt, cx - dx * px).addScaledVector(up, cy + dy * px).addScaledVector(dir, cz);
+  camera.position.copy(controls.target).addScaledVector(dir, dist); controls.update();
+  RUNS.R = Math.min(0.045, Math.max(0.016, px * 1.7)); drawRuns(); window.__labDirty = true;   // about 3.5 px thick, however far away
+}
 // ================= STEP MARKERS: every step that is not a fixed device or cable (measuring, looking, testing, ordering, fitting timber ...)
 // temp = TEMPORARY: shown only on its own day AND only while its step is selected (or the Step markers layer is ticked). door / wood / fit = PERMANENT: stay on the model from their day on.
 // Not ticked: bright, pulsing ring. Ticked: green with ✓. Positions marked "approximate" can be nudged in MARK_ANCH.
