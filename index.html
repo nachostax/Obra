@@ -1151,7 +1151,7 @@ html body .topbar .ttl b{font-size:1.15rem}
 <p><b>Type</b> SmAl smoke alarm · HeAl heat + CO alarm · EmLi emergency light · JuBo junction box · LiSw light switch · CeLi ceiling light · Riser cable route up through the new wall</p>
 <p><b>Floor</b> -1F lower floor (store, kitchen, lobby) · GF ground floor · FF first floor</p>
 <p><b>Room</b> Ba basement store · Ki kitchen · Lo lobby at the foot of the basement stairs · Ha hallway (on -1F: the rear hallway by the garden door) · Li living room · BL Bedroom landing (top of the basement stairs) · FL Front landing (past the arch, foot of the stairs up) · La first-floor landing · St stairs · R1–R4 bedrooms</p>
-<p><b>Example</b> JuBo.-1F.Ba = the junction box in the lower-floor basement store (was JB-0). Where a room has two, they end .1 and .2. Cables keep their names (C1, C2, E3…).</p>
+<p><b>Example</b> JuBo.-1F.Ba = the junction box in the lower-floor basement store. Where a room has two, they end .1 and .2. Cables keep their names (C1, C2, E3…).</p>
 </div></details></div><div class="topright"><button id="prev" class="navbtn" aria-label="Previous item">◀</button><button id="next" class="navbtn" aria-label="Next item">▶</button><button id="panelBtn" class="panelbtn" aria-pressed="false" title="Hide or show the side panel">⤢ Bigger view</button></div><button type="button" id="hintBtn" class="hintbtn" aria-expanded="false" aria-label="How to move around" title="How to move around">💡</button><div class="hint" id="hint" hidden>Drag to rotate · pinch or scroll to zoom · arrow keys move the view · Shift+↑ ↓ or + / − zoom · Shift+← → rotate · N / P next/previous item · Esc resets</div></div>
 
   <div class="side">
@@ -1441,13 +1441,47 @@ window.ALIAS = {"BLANKET-K": "FireBlanket.-1F.Ki", "D1-LINING": "DoorLining.GF.H
   const keys = Object.keys(ALIAS).sort((a, b) => b.length - a.length).map(k => k.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&'));
   const RE = new RegExp('(?<![\\w/.])(?<!KB-)(' + keys.join('|') + ')(?![\\w/]|\\.\\d)', 'g');
   window.aliasText = t => typeof t === 'string' ? t.replace(RE, m => ALIAS[m] || m) : t;
-  const SKIP = 'SCRIPT,STYLE,TEXTAREA,INPUT,SELECT,OPTION,CODE';
-  const ok = n => { for (let p = n.parentNode; p && p !== document.body; p = p.parentNode) { if (p.nodeType === 1 && (SKIP.indexOf(p.nodeName) >= 0 || p.isContentEditable || (p.classList && p.classList.contains('noalias')))) return false; } return true; };
+  // whole tag names only: this was once a string searched with indexOf, where "P" matches "SCRIPT", so every <p> kept the short ids
+  const SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'INPUT', 'CODE']);
+  // text the person edits: shown with the full names, saved with the short ids the plan data uses
+  const BACK = {}; Object.keys(ALIAS).forEach(k => { BACK[ALIAS[k]] = k; });
+  const FULL = Object.keys(BACK).sort((a, b) => b.length - a.length).map(k => k.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&')).join('|');
+  const BRE = new RegExp('(?<![\\w/.])(' + FULL + ')(?![\\w/]|\\.\\d)', 'g');
+  window.unaliasText = t => typeof t === 'string' ? t.replace(BRE, m => BACK[m]) : t;
+  const attrs = e => { for (const a of ['title', 'aria-label']) { const v = e.getAttribute(a); if (v) { const w = window.aliasText(v); if (w !== v) e.setAttribute(a, w); } } };
+  const ok = n => { for (let p = n.parentNode; p && p !== document.body; p = p.parentNode) { if (p.nodeType === 1 && (SKIP.has(p.nodeName) || (p.nodeName === 'OPTION' && !p.hasAttribute('value')) || p.isContentEditable || (p.classList && p.classList.contains('noalias')))) return false; } return true; };
   const fixNode = n => { if (n.nodeType === 3) { const v = n.nodeValue; if (v && v.length > 1 && ok(n)) { RE.lastIndex = 0; if (RE.test(v)) { RE.lastIndex = 0; const w = v.replace(RE, m => ALIAS[m] || m); if (w !== v) n.nodeValue = w; } } return; }
-    if (n.nodeType !== 1 || SKIP.indexOf(n.nodeName) >= 0 || n.isContentEditable) return;
+    if (n.nodeType !== 1) return; attrs(n); n.querySelectorAll('[title],[aria-label]').forEach(attrs); if (SKIP.has(n.nodeName) || n.isContentEditable) return;
     const tw = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); const list = []; while (tw.nextNode()) list.push(tw.currentNode); list.forEach(fixNode); };
-  const start = () => { fixNode(document.body); new MutationObserver(ms => { for (const m of ms) { if (m.type === 'characterData') fixNode(m.target); else m.addedNodes.forEach(fixNode); } }).observe(document.body, { childList: true, subtree: true, characterData: true }); };
+  const start = () => { fixNode(document.body); new MutationObserver(ms => { for (const m of ms) { if (m.type === 'characterData') fixNode(m.target); else if (m.type === 'attributes') attrs(m.target); else m.addedNodes.forEach(fixNode); } }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['title', 'aria-label'] }); };
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+})();
+</script>
+<style>#nameTip{position:fixed;left:0;top:0;z-index:99998;max-width:min(420px,calc(100vw - 16px));padding:6px 10px;border-radius:8px;background:#14171a;color:#fff;font:600 .9rem/1.3 var(--font-body);box-shadow:0 2px 10px rgba(0,0,0,.3);pointer-events:none}#nameTip[hidden]{display:none}</style>
+<script id="fullNamesV1">/* mouse only: rest on a label (LiSw.GF.Li) and its name in words appears next to it */
+(function () {
+  const TYPE = { SmAl: 'Smoke Alarm', HeAl: 'Heat and CO Alarm', EmLi: 'Emergency Light', JuBo: 'Junction Box', LiSw: 'Light Switch', CeLi: 'Ceiling Light', LooseJoint: 'Loose Joint', FireBlanket: 'Fire Blanket', DoorLining: 'Door Lining', FloorNoggins: 'Floor Noggins', FloorPlate: 'Floor Plate', WallPlates: 'Wall Plates', HeadPlate: 'Head Plate' };
+  const FLOOR = { '-1F': 'Lower Floor', GF: 'Ground Floor', FF: 'First Floor' };
+  const ROOM = { Ba: 'Basement Store', Ki: 'Kitchen', Lo: 'Lobby', Ha: 'Hallway', Li: 'Living Room', BL: 'Bedroom Landing', FL: 'Front Landing', La: 'Landing', R1: 'Bedroom 1', R3: 'Bedroom 3', R4: 'Bedroom 4', Hall: 'Hallway', Front: 'Front Door', Garden: 'Garden Door', Line: 'Line' };
+  const words = n => { if (/^Riser-/.test(n)) return n.replace('-', ' ') + ' (Cable Route Up)'; const [t, f, r, i] = n.split('.'); return [TYPE[t] || t, FLOOR[f] || f, f === '-1F' && r === 'Ha' ? 'Rear Hallway' : ROOM[r] || r, i].filter(Boolean).join(' '); };
+  const NAMES = {}; Object.values(ALIAS).forEach(n => { NAMES[n] = words(n); }); window.FULLNAMES = NAMES;
+  const RE = new RegExp('(?<![\\w/.])(' + Object.keys(NAMES).sort((a, b) => b.length - a.length).map(k => k.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&')).join('|') + ')(?![\\w/]|\\.\\d)', 'g');
+  let tip = null, last = null, raf = 0;
+  const hide = () => { last = null; if (tip) tip.hidden = true; };
+  function at(el, x, y) {   // the label under the mouse, looking only at this element's own text
+    for (const n of el.childNodes) { if (n.nodeType !== 3 || n.nodeValue.length < 6) continue; RE.lastIndex = 0; let m;
+      while ((m = RE.exec(n.nodeValue))) { const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+        for (const b of r.getClientRects()) if (x >= b.left - 2 && x <= b.right + 2 && y >= b.top - 2 && y <= b.bottom + 2) return { name: m[0], b }; } }
+    return null;
+  }
+  function look() { raf = 0; if (!last) return; const h = last.el.isConnected && at(last.el, last.x, last.y); if (!h) { if (tip) tip.hidden = true; return; }
+    if (!tip) { tip = document.createElement('div'); tip.id = 'nameTip'; tip.className = 'noalias'; tip.setAttribute('role', 'tooltip'); }
+    const host = (last.el.closest && last.el.closest('dialog[open]')) || document.body; if (tip.parentNode !== host) host.append(tip);   // an open dialog covers everything outside it
+    tip.textContent = NAMES[h.name]; tip.hidden = false; const w = tip.offsetWidth, t = tip.offsetHeight;
+    tip.style.transform = 'translate(' + Math.round(Math.max(8, Math.min(innerWidth - w - 8, h.b.left))) + 'px,' + Math.round(h.b.top - t - 6 < 8 ? h.b.bottom + 6 : h.b.top - t - 6) + 'px)'; }
+  addEventListener('pointermove', e => { if (e.pointerType !== 'mouse' || e.buttons || !e.target || e.target.nodeType !== 1) return hide(); last = { el: e.target, x: e.clientX, y: e.clientY }; if (!raf) raf = requestAnimationFrame(look); }, { passive: true });
+  ['pointerdown', 'scroll', 'wheel', 'blur'].forEach(t => addEventListener(t, hide, { passive: true, capture: true }));
+  document.documentElement.addEventListener('pointerleave', hide);
 })();
 </script>
 <script type="importmap">
@@ -2607,10 +2641,10 @@ function dgxHydrate(box) {
   if (!sel.options.length) {
     const add = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.append(o); };
     add('all', 'Whole job: all differences or unclear points');
-    j.steps.forEach((x, n) => add('step' + n, 'Step ' + (n + 1) + ': ' + x.slice(0, 70)));
+    j.steps.forEach((x, n) => add('step' + n, 'Step ' + (n + 1) + ': ' + aliased(x.replace(/<[^>]+>/g, '')).slice(0, 70)));
     (j.after.cables || []).forEach((c, n) => add('cab' + n, 'Connection: ' + c.name));
   }
-  box.querySelector('.dgxta').value = dgxPrompt(tag, sel.value);
+  box.querySelector('.dgxta').value = aliased(dgxPrompt(tag, sel.value));
 }
 let dgxRaf = 0;
 function dgxAll(force) { if (dgxRaf) return; dgxRaf = requestAnimationFrame(() => { dgxRaf = 0; document.querySelectorAll('.dgx').forEach(b => { if (force || !b.dataset.h) { b.dataset.h = 1; try { dgxHydrate(b); } catch (e) { console.error(e); } } }); }); }
@@ -2618,12 +2652,12 @@ setTimeout(() => { ['detail', 'termBody', 'pDiagram'].forEach(id => { const n = 
 document.addEventListener('change', e => {
   const t = e.target, box = t.closest && t.closest('.dgx'); if (!box) return;
   if (t.matches('[data-dgxfile]')) { const f = [...t.files]; t.value = ''; if (f.length) addFiles(f, { step: 'el:' + box.dataset.tag }); }
-  else if (t.matches('.dgxsel')) box.querySelector('.dgxta').value = dgxPrompt(box.dataset.tag, t.value);
+  else if (t.matches('.dgxsel')) box.querySelector('.dgxta').value = aliased(dgxPrompt(box.dataset.tag, t.value));
 });
 document.addEventListener('click', async e => {
   const b = e.target.closest && e.target.closest('[data-dgxcopy],[data-dgxopen]'); if (!b) return;
   const box = b.closest('.dgx'), ta = box.querySelector('.dgxta'), msg = box.querySelector('.dgxmsg');
-  ta.value = dgxPrompt(box.dataset.tag, box.querySelector('.dgxsel').value);
+  ta.value = aliased(dgxPrompt(box.dataset.tag, box.querySelector('.dgxsel').value));
   try { await navigator.clipboard.writeText(ta.value); } catch (x) { ta.select(); try { document.execCommand('copy'); } catch (y) {} }
   msg.textContent = 'Prompt copied. Paste it in Claude and attach the photo.'; setTimeout(() => msg.textContent = '', 4000);
   if (b.hasAttribute('data-dgxopen')) window.open('https://claude.ai/new', '_blank', 'noopener');
@@ -4135,8 +4169,8 @@ function gloss() {
   for (const o of tour) { const i = o.userData.info; if (i && /^D\d$/.test(i.tag)) put(i.tag, i, o); }
   for (const it of items) { const info = it.lab && it.lab.userData && it.lab.userData.info; if (it.kind === 'coil' && info) { const k = /^[①-⑨]/.exec(info.tag || ''); if (k) put(k[0], info, it.lab); } }
   if (GLOSS['CU + RCBO']) { GLOSS['CU'] = GLOSS['CU + RCBO']; }
-  try { for (const k in window.ALIAS) if (GLOSS[k] && !GLOSS[window.ALIAS[k]]) GLOSS[window.ALIAS[k]] = GLOSS[k]; } catch (e) {}
   for (const k in TERMS) if (!GLOSS[k]) { const t = TERMS[k]; GLOSS[k] = { info: { tag: t[0], title: t[1], body: t[2], layer: 'alarm' } }; }
+  try { for (const k in window.ALIAS) if (GLOSS[k] && !GLOSS[window.ALIAS[k]]) GLOSS[window.ALIAS[k]] = GLOSS[k]; } catch (e) {}
   if (GLOSS['CU + RCBO']) GLOSS['RCBO'] = { info: { tag: 'RCBO', title: TERMS.RCBO[1], body: TERMS.RCBO[2], layer: 'alarm' }, lab: GLOSS['CU + RCBO'].lab };
   const keys = Object.keys(GLOSS).sort((a, b) => b.length - a.length).map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   GLOSSRE = new RegExp('(?<![\\w/-])(' + keys.join('|') + ')(?![\\w/-]|\\.\\d)', 'g');
@@ -5115,7 +5149,7 @@ function stepAiPrompt(id) {
 function stepAiBox(st, tx) {
   if (!STEPAI[st.id]) return;
   const box = el('span', 'evbtns'); const msg = el('span', 'pmnote');
-  const go = async (open) => { const t = stepAiPrompt(st.id); try { await navigator.clipboard.writeText(t); msg.textContent = 'Prompt copied. Paste it in Claude and attach the ' + STEPAI[st.id].from + ' photos.'; } catch (e) { msg.textContent = 'Could not copy: select the text below and copy it.'; } if (open) window.open('https://claude.ai/new', '_blank', 'noopener'); };
+  const go = async (open) => { const t = aliased(stepAiPrompt(st.id)); try { await navigator.clipboard.writeText(t); msg.textContent = 'Prompt copied. Paste it in Claude and attach the ' + STEPAI[st.id].from + ' photos.'; } catch (e) { msg.textContent = 'Could not copy: select the text below and copy it.'; } if (open) window.open('https://claude.ai/new', '_blank', 'noopener'); };
   const b1 = el('button', 'pmbtn', '📋 Copy prompt'); b1.type = 'button'; b1.addEventListener('click', ev => { ev.stopPropagation(); go(false); });
   const b2 = el('button', 'pmbtn', '↗ Copy and open Claude'); b2.type = 'button'; b2.addEventListener('click', ev => { ev.stopPropagation(); go(true); });
   box.append(b1, b2, msg); tx.append(box);
@@ -5175,7 +5209,7 @@ async function loadPdfLib() {
   }
   throw { code: 'lib' };
 }
-const pclean = s => String(s == null ? '' : s).replace(/→/g, '->').replace(/↔/g, '<->').replace(/[①-⑨]/g, c => '(' + (c.charCodeAt(0) - 0x245F) + ')')
+const pclean = s => aliased(String(s == null ? '' : s)).replace(/→/g, '->').replace(/↔/g, '<->').replace(/[①-⑨]/g, c => '(' + (c.charCodeAt(0) - 0x245F) + ')')
   .replace(/◆/g, '*').replace(/≥/g, '>=').replace(/≤/g, '<=').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/⚠/g, '!').replace(/[✓✔]/g, 'v').replace(/[○]/g, 'o').replace(/…/g, '...').replace(/›/g, '>')
   .replace(/[^\x20-\x7E\xA0-\xFF–—•€]/g, '');
 async function imgBytes(e, P, doc) {
@@ -5655,10 +5689,11 @@ window.__dbg = { camera, controls, items, EV, NOTES, openEv, closeEv, buildPdf, 
   const focusEnd = x => { if (!x) return; x.scrollIntoView({ block: 'center' }); x.focus(); const r = document.createRange(); r.selectNodeContents(x); const g = getSelection(); g.removeAllRanges(); g.addRange(r); };
   window.__editMat = (m, mode, li) => {
     li.textContent = ''; li.className = 'medit';
-    const nm = E('span', 'etext mname', m.item); try { nm.contentEditable = 'plaintext-only'; } catch (e) {} if (nm.contentEditable !== 'plaintext-only') nm.contentEditable = 'true';
+    const nm = E('span', 'etext mname', aliased(m.item)); try { nm.contentEditable = 'plaintext-only'; } catch (e) {} if (nm.contentEditable !== 'plaintext-only') nm.contentEditable = 'true';
     nm.setAttribute('role', 'textbox'); nm.setAttribute('aria-label', 'Item name'); typing(nm);
     nm.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); nm.blur(); } });
-    nm.addEventListener('blur', () => { const v = norm(nm.textContent); if (v && v !== m.item) commit(m.id, { mat: true, item: v }, true); else nm.textContent = m.item; });
+    nm.addEventListener('blur', () => { const v = norm(nm.textContent); if (v && v !== nm.dataset.was) commit(m.id, { mat: true, item: window.unaliasText(v) }, true); else nm.textContent = aliased(m.item); });
+    nm.addEventListener('focus', () => { nm.dataset.was = norm(nm.textContent); });
     const fld = (lab, val, step, ph, cb) => { const w = E('label', 'mf'); w.append(E('span', '', lab)); const i = E('input'); i.type = 'number'; i.inputMode = 'decimal'; i.min = '0'; i.step = step; i.value = val; i.placeholder = ph; typing(i); i.addEventListener('change', () => cb(i.value)); w.append(i); return w; };
     const row = E('div', 'mrow'), t = priceOf(m);
     row.append(fld('Quantity', m.qty, '1', '1', v => commit(m.id, { mat: true, qty: Math.max(0, +v || 0) }, true)),
@@ -5705,15 +5740,17 @@ window.__dbg = { camera, controls, items, EV, NOTES, openEv, closeEv, buildPdf, 
   function partKeys() { const ks = new Set(); try { items.forEach(it => { const k = elKey(it); if (k && !String(k).startsWith('M:') && it.kind !== 'mark') ks.add(k); }); } catch (e) {} Object.keys(SHELL).forEach(x => ks.add('shell:' + x)); return [...ks]; }
   // the text itself is the editor: tap, type, tap elsewhere (or Enter) = saved
   function editable(id, tool, text) {
+    text = aliased(text); let was = null;   // was = the text on screen when it was tapped (names and step numbers as shown)
     const sp = E('span', 'etext', text); try { sp.contentEditable = 'plaintext-only'; } catch (e) { sp.contentEditable = 'true'; }
     if (sp.contentEditable !== 'plaintext-only') sp.contentEditable = 'true';
     sp.dataset.orig = text; sp.setAttribute('role', 'textbox'); sp.setAttribute('aria-label', 'Edit ' + (tool ? 'tool' : 'step') + ' ' + id);
-    sp.addEventListener('focus', () => { window.__editTyping = true; select(id, tool); });
-    sp.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); sp.blur(); } else if (ev.key === 'Escape') { sp.textContent = sp.dataset.orig; sp.blur(); } });
+    sp.addEventListener('focus', () => { was = norm(sp.textContent); window.__editTyping = true; select(id, tool); });
+    sp.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); sp.blur(); } else if (ev.key === 'Escape') { sp.textContent = was; sp.blur(); } });
     sp.addEventListener('paste', ev => { ev.preventDefault(); document.execCommand('insertText', false, norm(ev.clipboardData.getData('text/plain') || '')); });
     sp.addEventListener('blur', () => {
       window.__editTyping = false; const v = norm(sp.textContent);
-      if (v && v !== norm(sp.dataset.orig)) commit(id, tool ? { tool: true, t: v } : { t: v }, true);   // true = leave the toolbar alone (a tap on it is in progress)
+      const t = window.unaliasText(v);
+      if (v && v !== was) commit(id, tool ? { tool: true, t } : { t }, true);   // true = leave the toolbar alone (a tap on it is in progress)
       else { sp.textContent = sp.dataset.orig; if (window.__editTypingDirty) { window.__editTypingDirty = false; refresh(true); } }
     });
     return sp;
