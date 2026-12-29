@@ -2196,7 +2196,7 @@ JOBS['SW-S'] = {
     'NEW twin & earth E3 to the emergency lights EL-B2 and EL-B3 (new colours): new BROWN → join to the SUPPLY RED (Wago pigtail into COM: supply red + new brown + short tail into COM), new BLUE → into the existing neutral connector with the two BLACKS, earth → with the earths (sleeve any bare old earth green/yellow).',
     'Mixed old and new colours: fix the BS 7671 warning label at the consumer unit ("Caution: this installation has wiring colours to two versions of BS 7671"). Old cable: check its insulation resistance at the final test.',
     'Never take the new brown from L1 (the switched side): the emergency lights would think there is a power cut every time the store light is switched off, and flatten their batteries.',
-    'If the box is too shallow for the extra Wagos, swap it for the 32 mm deep surface box on the list. Refit the switch. Test: the store light still works from SW-S; EL-B2 and EL-B3 stay on green (charging) with the store light switched off.',
+    'If the box is too shallow for the extra Wagos, swap it for the 32 mm deep surface box on the list. Refit the switch. Test (step 3.07): EL-B2 and EL-B3 stay on green (charging) with the store light switched off.',
     'If there are NO blues in this box (only browns), the neutral is not here: take E3 from the store light rose instead (permanent live + N there) and tell the designer.'
   ],
   before: { device: 'Store light switch SW-S', terms: ['COM', 'L1', 'N (connector)', 'E'], cables: [
