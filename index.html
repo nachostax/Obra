@@ -806,7 +806,10 @@ body.planning .topbar * { color: #fff !important; }
 #pList .pck { width: 28px; height: 28px; border: 2px dashed #7c3aed; border-radius: 6px; background: transparent; color: #7c3aed; font-weight: 700; cursor: pointer; padding: 0; }
 #pList .sid { font-size: .72rem; color: var(--muted); display: block; }
 .dgx{margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}.dgx h3{margin:0 0 8px}.dgxai{margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:12px}.askai[hidden]{display:none!important}.askbot{border:0;background:none;padding:0 6px;margin:-6px 0;font-size:1.25rem;line-height:1;cursor:pointer}#pmSteps>li.later .askbot{display:none}body.mode-plan #pmSteps>li.later .askbot{display:inline-block}.dgxsel{box-sizing:border-box;width:100%;max-width:100%;font:inherit;font-size:.88rem;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--fg);margin:6px 0}.dgxta{width:100%;box-sizing:border-box;font:.78rem/1.4 ui-monospace,monospace;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:6px}.dgxph .evgrid{margin:6px 0 10px}
-a.xl{display:inline-flex;vertical-align:middle;color:var(--accent);margin-left:4px;text-decoration:none}a.xl:hover{opacity:.75}.xlico{display:block}
+a.xl{display:flex;align-items:center;gap:6px;width:fit-content;min-height:36px;margin:6px 0 4px;padding:0 12px;border:1.5px solid var(--accent);border-radius:10px;color:var(--accent);font:700 .85rem var(--font-body);text-decoration:none}a.xl:hover{opacity:.75}
+.nb.nolink{display:block;margin:4px 0;color:var(--muted)}.olist .nb.got{display:block;margin:0 0 2px;color:#0a7d4f;font-weight:700}
+html body #pmSteps .olist li.shoph{flex-wrap:wrap!important;align-items:baseline;gap:2px 10px;padding:14px 0 6px;font-size:.95rem}.olist li.shoph b{font-size:1.05rem}.olist li.shoph small{flex:1 0 100%;color:var(--muted);font-size:.8rem}
+.xlico{display:block}
 button.mitem{all:unset;cursor:pointer;color:inherit;text-decoration:underline dotted;text-underline-offset:3px}html body #pmSteps .olist li .it{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}html body #pmSteps .olist li button.mitem{display:inline;width:auto;min-width:0;height:auto;padding:0;border:0;background:none;text-align:left;font:inherit}button.mitem:hover,button.mitem:focus-visible{color:var(--accent)}
 .olist .nb.use,td .nb.use{color:var(--muted);font-size:.7rem;margin-left:6px}
 .jbwrap{display:block;margin:8px 0}
@@ -4301,17 +4304,21 @@ function renderPM() {
       if (!omats.length && !(window.__penOn && window.__editMatAdd && mode === 'order')) continue;
       const pre = mode === 'order' ? 'o.' : '', key2 = st.id + mode;
       const det = el('details', 'olist'); const live = omats.filter(m => !isDone('x.' + m.id)), got = live.filter(m => isDone(pre + m.id));
-      det.open = !!openOrders[key2]; det.addEventListener('toggle', () => { openOrders[key2] = det.open; });
-      const lab = mode === 'order' ? 'Items to order' : 'Items to check off';
-      det.append(el('summary', '', (omats.length ? `${lab}: ${got.length}/${live.length} ${mode === 'order' ? 'in the order' : 'here'}` : 'Items to order: none yet') + (omats.length > live.length ? ` · ${omats.length - live.length} removed` : '')));
-      if (window.__editMode && live.length) det.querySelector('summary').textContent = `${mode === 'order' ? 'Items to order' : 'Items to check off'}: ${live.filter(m => isChecked(m.id)).length} of ${live.length} checked`;
+      det.open = openOrders[key2] === undefined ? mode === 'order' : openOrders[key2]; det.addEventListener('toggle', () => { openOrders[key2] = det.open; });   // what to buy shows without a tap
+      const lab = mode === 'order' ? 'To buy' : 'When they arrive', things = n => n + (n === 1 ? ' thing' : ' things');
+      det.append(el('summary', '', (!omats.length ? 'To buy: nothing yet' : `${lab}: ${things(live.length)}, ${got.length} ${mode === 'order' ? 'ordered' : 'here'}`) + (window.__editMode && live.length ? ` · ${live.filter(m => isChecked(m.id)).length} checked` : '') + (omats.length > live.length ? ` · ${omats.length - live.length} removed` : '')));
       const ol = el('ul');
       if (live.length > 1) { const r = el('li', 'allrow'); r.append(allBtn(live.map(m => m.id))); r.hidden = !window.__editMode; ol.append(r); }
-      for (const m of omats) {
+      const byShop = new Map(); omats.forEach(m => byShop.set(m.shop, [...(byShop.get(m.shop) || []), m]));   // one block per shop, so each order is easy to see
+      let shopNow = null;
+      for (const m of [...byShop.values()].flat()) {
+        if (m.shop !== shopNow) { shopNow = m.shop; const all = byShop.get(m.shop), mine = all.filter(x => !isDone('x.' + x.id)), whens = [...new Set(all.map(x => x.when).filter(Boolean))];
+          const h = el('li', 'shoph'); h.append(el('b', '', m.shop || 'Other')); h.append(el('span', '', things(mine.length) + (totalOf(mine) ? ' · ' + gbp(totalOf(mine)) : ''))); if (mode === 'order' && whens.length === 1) h.append(el('small', '', whens[0])); ol.append(h); }
         const gone = isDone('x.' + m.id), li2 = el('li', gone ? 'gone' : (isDone(pre + m.id) ? 'ok' : '')); li2.dataset.mid = m.id;
         const cb = el('input'); cb.type = 'checkbox'; cb.checked = isDone(pre + m.id); cb.disabled = gone; cb.setAttribute('aria-label', (mode === 'order' ? 'In the order: ' : 'Here: ') + m.item);
         cb.addEventListener('change', () => setTick(pre + m.id, cb.checked));
         const it = matItemEl(m, 'it');
+        if (mode === 'order' && !gone && isDone(pre + m.id)) it.prepend(el('span', 'nb got', '✓ Ordered'));
         if (m.extra && mode === 'order') it.append(el('span', 'nb', 'not in a basket yet'));
         const qs = el('span', 'q', '×' + m.qty); const ps = priceSpan(m); if (ps) { qs.append(' · ', ps); } li2.append(cb, it, qs); if (!gone) li2.append(subBtn(m.id)); try { const mm = matMeasText(m); if (mm) it.append(el('span', 'nb meas', mm)); } catch (e) {}
         if (mode === 'order') { const xb = el('button', '', gone ? '↺' : '✕'); xb.type = 'button'; xb.title = gone ? 'Put it back on the list' : 'Not needed: remove from this order';
@@ -4351,7 +4358,7 @@ function renderPM() {
     stat.append(line + '. ');
     if (total) { const b = el('button', 'chk' + (full ? ' on' : ''), full ? '✓ Day checked' : 'Check whole day'); b.type = 'button'; b.id = 'chkDay'; b.title = 'Every step, shopping item, tool and wiring step of this day'; b.setAttribute('aria-pressed', String(full));
       b.addEventListener('click', () => toggleAll([...day.steps.map(x => x.id), ...subs], 'steps and substeps')); pc.append(el('span', '', line), b); }
-    pc.after(savedLine()); setTimeout(fillOnce, 0);
+    pc.after(savedLine(), exportBtn()); setTimeout(fillOnce, 0);
   } else stat.append(`${done}/${total} steps ticked` + (nc ? ` · ${nc} checked. ` : '. '));
   if (blocks.size && !window.__editMode) stat.append(el('b', 'w', `⚠ ${blocks.size} earlier step${blocks.size > 1 ? 's' : ''} missing. `));
   const a = el('a', '', 'Open the checklist ↓'); a.href = '#pm'; stat.append(a);
@@ -4369,7 +4376,8 @@ function matItemEl(m, cls) {
   else w.append(m.item);
   if (m.note && !(/^m\.HW/.test(m.id) && mval('price.' + m.id) != null)) w.append(el('span', 'nb note', m.note));
   if (m.temp) w.classList.add('tempmat');
-  if (m.url && /^https:\/\//.test(m.url)) { const a = el('a', 'xl'); a.href = m.url; a.target = '_blank'; a.rel = 'noopener'; a.title = 'Open the shop page'; a.setAttribute('aria-label', 'Open the shop page for ' + m.item); a.innerHTML = '<svg class="xlico" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'; a.addEventListener('click', ev => ev.stopPropagation()); w.append(' ', a); }
+  if (m.url && /^https:\/\//.test(m.url)) { const a = el('a', 'xl'); a.href = m.url; a.target = '_blank'; a.rel = 'noopener'; a.title = 'Open the shop page'; a.setAttribute('aria-label', 'Open the shop page for ' + m.item); a.innerHTML = '<span></span><svg class="xlico" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'; a.firstChild.textContent = 'Open at ' + (m.shop || 'the shop'); a.addEventListener('click', ev => ev.stopPropagation()); w.append(a); }
+  else w.append(el('span', 'nb nolink', 'No link: buy at ' + (m.shop || 'the shop')));
   if (uses.length) { const sp = el('span', 'nb use', 'used at step' + (uses.length > 1 ? 's ' : ' ')); uses.forEach((u, k) => { if (k) sp.append(' · '); const a = el('a', '', u); a.href = '#'; a.title = 'Go to step ' + u + (m.useFor && m.useFor[k] ? ' (' + m.useFor[k] + ')' : ''); a.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); goStep(u); }); sp.append(a); if (m.useFor && m.useFor[k]) sp.append(' ' + m.useFor[k]); }); w.append(sp); }
   return w;
 }
@@ -4869,6 +4877,57 @@ function stepNotesUI(st, tx) {
     cp.textContent = '✓ Copied (with notes)'; setTimeout(() => { cp.textContent = '📋 Copy for Claude'; }, 2200); });
   bt.append(add, cp); det.append(rows, ta, linkNotes(ta), bt); tx.append(det);
 }
+// ---- Plan mode: every decision in one text file (checked, marked Research, notes and measurements), in the order of the plan
+// Plan text shows the step numbers on screen; what Nacho typed is copied as it is, never renumbered
+function planDecisions() {
+  flushTyping(); try { flushEvNote(); } catch (e) {} ensureLocalNotes();
+  const L = [], seen = new Set(), say = t => { let x = String(t || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim(); if (window.aliasText) x = window.aliasText(x); if (window.day1Label) x = window.day1Label(x); return x.replace(/\u2060/g, ''); };
+  const cut = (t, n) => t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + '…' : t, no = id => say(id) + (say(id) === id ? '' : ' [' + id + ' in the app code]');
+  const dt = id => { const t = CHK[id] && Date.parse(CHK[id].at); return t ? ' ' + new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''; };
+  const mark = id => isChecked(id) ? '[x]' : isResearch(id) ? '[?]' : '[ ]', state = id => isChecked(id) ? 'checked' + dt(id) + (checkOld(id) ? ', but its text has changed since' : '') : isResearch(id) ? 'TO RESEARCH, marked' + dt(id) : notNeeded(id) ? 'not decided (not needed with your current choices)' : 'not decided';
+  const title = id => { const n = (window.__stepNames || {})[id]; return n ? say(n[0]) : cut(say(chkText(id)), 110); }, full = id => STEP[id] ? say(stepText(STEP[id])) : say(chkText(id));
+  const noted = id => { const N = NOTES[id] || {}; return !!(String(N.text || '').trim() || (N.meas || []).some(hasM)); };
+  const note = (id, pad) => { const N = NOTES[id] || {}, t = String(N.text || '').trim(); if (t) L.push(pad + 'MY NOTE: ' + t.replace(/\r?\n/g, '\n' + pad + '  ')); (N.meas || []).filter(hasM).forEach(m => L.push(pad + 'MEASURED: ' + measLine(m))); };
+  const kind = id => STEP[id] ? 'Step' : subName(id), res = [], body = [];
+  const steps = PLAN.days.flatMap(d => (DAYSTEPS[d.d] || d).steps), subs = [...new Set(PLAN.days.flatMap(d => daySubs(d.d)))];
+  const research = (id, where) => { if (isResearch(id)) res.push([id, where]); };
+  // what is inside a step or a day: one line when it is all the same, otherwise every line
+  const inside = (ids, name) => { const mine = ids.filter(id => !seen.has(id)); mine.forEach(id => seen.add(id)); if (!mine.length) return; const n = mine.filter(isChecked).length;
+    if (n === mine.length && !mine.some(checkOld)) { body.push('    ' + name + ': all ' + n + ' checked'); return; }
+    if (!n && !mine.some(isResearch)) { body.push('    ' + name + ': none of ' + mine.length + ' decided'); return; }
+    body.push('    ' + name + ': ' + n + ' of ' + mine.length + ' checked'); mine.forEach(id => body.push('      ' + mark(id) + ' ' + cut(say(chkText(id)), 110) + ' (' + state(id) + ')')); };
+  for (const d of PLAN.days) { const day = DAYSTEPS[d.d] || d;
+    body.push('', '--- ' + String((DAYS[d.d] || [])[0] || 'Day ' + d.d).toUpperCase() + ' · ' + checkedIn(d.d) + ' of ' + day.steps.length + ' steps checked ---');
+    for (const st of day.steps) { const id = st.id; seen.add(id); research(id, '');
+      body.push(mark(id) + ' ' + no(id) + ' ' + title(id) + ' (' + state(id) + ')'); const keep = L.length; note(id, '    '); body.push(...L.splice(keep));
+      insideOf(st).forEach(x => { if (!seen.has(x)) research(x, 'in step ' + no(id)); });
+      inside(partIds(st), 'Numbered parts'); inside(matIds(st), 'Shopping items'); inside(wiringIds(st), 'Wiring steps in the diagram'); }
+    const tools = (day.tools || []).map(t => t.id); tools.forEach(x => { if (!seen.has(x)) research(x, 'day ' + d.d + ' tools'); }); inside(tools, 'Tools for the day'); }
+  // decisions on things that are not in the plan shown now (removed, or the other wiring version) are listed too, so nothing is left out
+  const rest = Object.keys(CHK).filter(id => id !== FILLED && !seen.has(id) && (isChecked(id) || isResearch(id))), lost = Object.keys(NOTES).filter(id => !STEP[id] && noted(id));
+  if (rest.length || lost.length) { body.push('', '--- NOT IN THE PLAN SHOWN NOW (removed, or from the other wiring version) ---');
+    rest.forEach(id => { research(id, 'not in the plan shown now'); body.push(mark(id) + ' ' + (cut(say(chkText(id)), 110) || 'deleted from the plan') + ' [' + id + '] (' + state(id) + ')'); });
+    lost.forEach(id => { body.push('Notes of ' + id); note(id, '    '); body.push(...L.splice(0)); }); }
+  const nS = steps.filter(st => isChecked(st.id)).length, nI = subs.filter(isChecked).length, nN = Object.keys(NOTES).filter(noted).length, now = new Date(), saved = window.__castleSaved ? window.__castleSaved()[1] : '';
+  L.push('7 CASTLE ROAD · MY PLAN DECISIONS', 'Exported ' + now.toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + (saved ? ' · ' + saved.replace(/^✓ /, '') : ''), '',
+    'Steps checked: ' + nS + ' of ' + steps.length, 'Parts, items, tools and wiring steps checked: ' + nI + ' of ' + subs.length, 'Marked Research: ' + res.length, 'Steps with my notes or measurements: ' + nN, '',
+    '[x] = checked, I am happy with it   [?] = to research   [ ] = not decided yet', '', '=== TO RESEARCH (' + res.length + ') ===');
+  if (!res.length) L.push('Nothing is marked Research.');
+  res.forEach(([id, where], i) => { L.push('', (i + 1) + '. ' + kind(id) + (STEP[id] ? ' ' + no(id) : '') + (where ? ' (' + where + ')' : '') + ': ' + (full(id) || 'deleted from the plan [' + id + ']')); if (STEP[id]) note(id, '   '); });
+  L.push('', '=== DAY BY DAY ===', ...body);
+  return { text: L.join('\n') + '\n', checked: nS + nI, research: res.length, notes: nN };
+}
+async function exportDecisions() {
+  let r; try { r = planDecisions(); } catch (e) { console.error(e); snack('Export failed (' + ((e && e.message) || 'error') + '). Nothing was changed.'); return; }
+  const d = new Date(), name = 'castle-road-decisions-' + [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-') + '.txt', blob = new Blob(['\ufeff' + r.text], { type: 'text/plain;charset=utf-8' });   // the mark at the start keeps £ and · right in the iPhone viewer
+  const copy = async () => { let ok = true; try { await navigator.clipboard.writeText(r.text); } catch (x) { const a = el('textarea'); a.value = r.text; document.body.append(a); a.select(); try { ok = document.execCommand('copy'); } catch (y) { ok = false; } a.remove(); } snack(ok ? 'Copied. Paste it wherever you need it.' : 'Could not copy. Use the file instead.'); };
+  try {
+    if (dlApi) await dlApi.save({ filename: name, data: blob });
+    else { const a = el('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); }
+    snack('Exported: ' + r.checked + ' checked, ' + r.research + ' to research, ' + r.notes + ' step' + (r.notes === 1 ? '' : 's') + ' with notes.', 'Copy text', copy, 12000);
+  } catch (e) { snack('Could not save the file. Copy the text instead.', 'Copy text', copy, 15000); }
+}
+function exportBtn() { let b = document.getElementById('decExport'); if (!b) { b = el('button', '', '⬇ Export all my decisions'); b.type = 'button'; b.id = 'decExport'; b.title = 'A text file with everything you checked or marked Research, and your notes, for every day'; b.addEventListener('click', exportDecisions); } return b; }
 // ---- Settings: export the full app code
 document.getElementById('exportApp').addEventListener('click', async () => {
   const msg = document.getElementById('exportMsg'); msg.textContent = 'Preparing…';
@@ -5868,7 +5927,8 @@ details.banner>summary::after{content:"▾";margin-left:auto;padding-left:10px}
 .mode-plan #pmSteps>li>.sid{justify-content:flex-start!important;text-align:left}
 html body.mode-plan #pmSteps>li[data-id][data-id].now>.sid{grid-column:1/-1}
 #matbar.solo:not([hidden]){display:block!important}
-#planChk,#savedLn{display:none}
+#planChk,#savedLn,#decExport{display:none}
+.mode-plan #decExport{display:block;margin:-4px 0 12px;padding:8px 14px;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--fg);font:600 .88rem var(--font-body);cursor:pointer}
 .mode-plan #savedLn{display:block;margin:-4px 0 12px;padding:0 4px;color:var(--muted);font:600 .82rem var(--font-body)}.mode-plan #savedLn.ok{color:var(--ok)}.mode-plan #savedLn.dev{color:var(--crit)}#planChk button.chk{flex:none;white-space:nowrap}
 .mode-plan #planChk{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px;padding:0 4px;color:var(--muted);font:600 .9rem var(--font-body)}
 /* Plan mode has one mark per step, "seen and agreed", at the top right; the "done" circle is for Work mode */
