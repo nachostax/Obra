@@ -119,7 +119,7 @@
     // photos kept on this phone for offline: thumbnails of everything seen, and the full photos taken here (last 40)
     const tc = await kvGet('thumbs').catch(() => null); if (tc) Object.keys(tc).forEach(id => { if (!thumbs[id] && tc[id].src) { thumbs[id] = tc[id].src; links[id] = tc[id].link || ''; } });
     const idx = (await kvGet('phIdx').catch(() => null)) || [];
-    for (const id of idx) { if (local[id]) continue; const p = await kvGet('ph:' + id).catch(() => null); if (p) { try { local[id] = { b64: p.b64, url: mkUrl(p.b64, p.mime) }; } catch (e) {} } }
+    for (const id of idx.concat((await kvGet('subIdx').catch(() => null)) || [])) { if (local[id]) continue; const p = await kvGet('ph:' + id).catch(() => null); if (p) { try { local[id] = { b64: p.b64, url: mkUrl(p.b64, p.mime) }; } catch (e) {} } }
   })().catch(() => {});
   let thT = null; const saveThumbs = () => { clearTimeout(thT); thT = setTimeout(() => { const o = {}; Object.keys(thumbs).forEach(id => { if (thumbs[id]) o[id] = { src: thumbs[id], link: links[id] || '' }; }); kvSet('thumbs', o).catch(() => {}); }, 500); };
   async function keepPhoto(id, b64, mime) {   // after it reached Drive: keep a copy on this phone, newest 40 only
@@ -229,6 +229,20 @@
   window.__blobBytes = async id => {
     const b64 = local[id] ? local[id].b64 : await run('assetBytes', id);
     const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u;
+  };
+  // Pictures of substeps are instructions: every connected device keeps the full picture (newest 30), so it opens with no signal. Not in Drive yet, or no signal: asked again later
+  const keepTry = {}; let keeping = false;
+  window.__blobKeep = async ids => {
+    if (keeping || !CONNECTED || !navigator.onLine) return; keeping = true; let got = false;
+    try { await boot; ids = ids.slice(0, 30);
+      for (const id of ids) {
+        if (local[id] || (keepTry[id] || 0) > Date.now()) continue; keepTry[id] = Date.now() + 60000;
+        try { const b64 = await run('assetBytes', id), mime = 'image/jpeg'; local[id] = { b64, url: mkUrl(b64, mime) }; got = true; await kvSet('ph:' + id, { b64, mime });
+          const own = (await kvGet('phIdx')) || [], idx = ((await kvGet('subIdx')) || []).filter(x => x !== id); idx.push(id);
+          while (idx.length > 30) { const i = Math.max(0, idx.findIndex(x => !ids.includes(x))), x = idx.splice(i, 1)[0]; if (!own.includes(x)) await kvDel('ph:' + x); }
+          await kvSet('subIdx', idx); } catch (e) {}
+      } } catch (e) {} finally { keeping = false; }
+    if (got) dispatchEvent(new Event('blobcache'));
   };
   const assets = {
     upload: async (blob, opt) => {
@@ -608,6 +622,15 @@ button.term { font: inherit; font-weight: 700; color: var(--accent); background:
 #pm button.evbtn.has { color: var(--fg); border-color: var(--el); }
 .evneed { display: block; margin-top: 4px; font-size: 0.78rem; color: var(--muted); }
 .evneed b { color: #b45309; } .evneed.ok b { color: var(--el); }
+/* pictures of one substep: the button sits beside Check, the pictures go under the text */
+.ppics { display: block; margin-top: 6px; } .part > .ppics { display: contents; }
+.picrow { display: flex; flex-wrap: wrap; gap: 8px; order: 9; flex: 1 1 100%; min-width: 0; } .picrow[hidden] { display: none; }
+html body .picrow button.pic { flex: none; width: auto; height: auto; min-height: 0; max-width: 100%; padding: 0; margin: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--stage); cursor: pointer; }
+.picrow img { display: block; height: 130px; width: auto; min-width: 60px; max-width: 100%; object-fit: cover; }
+html body button.picadd { display: inline-flex; align-items: center; gap: 5px; flex: none; width: auto; height: auto; min-height: 36px; margin: 0; padding: 0 12px; border: 1.5px solid var(--line); border-radius: 99px; background: var(--panel); color: var(--muted); font: 700 .8rem var(--font-body); white-space: nowrap; cursor: pointer; }
+html body button.picadd svg { flex: none; display: block; }
+ol.steps .picrow:not([hidden]) { margin-bottom: 8px; }
+body:not(.mode-plan) #pmSteps > li.later .ppics { display: none; }
 .evstrip { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .evstrip button { padding: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; width: 64px; height: 48px; background: var(--stage); cursor: pointer; }
 .evstrip button img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -1334,7 +1357,7 @@ function planOpen(id) {
   exId.innerHTML = '<b>Step ' + id + '</b>' + (li.querySelector('.crit') ? ' <span style="color:var(--crit);font:700 .75rem var(--font-body)">Critical</span>' : '');
   const nm = li.querySelector('.sname');   // same title as work mode
   if (nm) { const s = mk('span', 'exname'); s.textContent = nm.textContent; exId.querySelector('b').after(s); }
-  exTx.textContent = window.__stepText ? window.__stepText(id) : '';
+  if (window.__stepInto) window.__stepInto(id, exTx); else exTx.textContent = '';
   explain.classList.remove('peek'); explain.classList.add('open'); document.body.classList.add('exopen'); explain.scrollTop = 0;
   $('button', chips).click(); menuTop();
 }
@@ -2483,6 +2506,7 @@ function setSw1(v, fromDb) {
   try { renderPM(); } catch (e) {}
 }
 try { const v = localStorage.getItem('castle-sw1'); if (v === 'A' || v === 'B') { sw1Mode = v; sw1Chosen = v; } } catch (e) {}
+const jobPics = (tag, n) => { const id = jobIds(tag)[n]; return id ? picsBox(id, 'el:' + tag).outerHTML : ''; };
 const jobChk = (tag, n) => { const id = jobIds(tag)[n]; return id ? subBtn(id).outerHTML : ''; }, jobAll = tag => { const ids = jobIds(tag); return ids.length > 1 ? allBtn(ids).outerHTML : ''; };
 function jobHTML(tag, info) {
   const j = (sw1Mode === 'B' && JOBS_B[tag]) || JOBS[tag];
@@ -2491,7 +2515,7 @@ function jobHTML(tag, info) {
   const vers = ['JB-H', 'SW1', 'EL/HL', 'LR-G', 'SW-L'].includes(tag) ? `<p class="vers"><b>Version ${sw1Mode}</b>: ${sw1Mode === 'A' ? 'ONE cable behind SW1 (switch cable, no neutral)' : 'TWO+ cables behind SW1, blues joined (supply loops through the switch)'}. Change with "SW1 wiring found" above.</p>` : '';
   const note = j.note ? `<p class="vers">${j.note}</p>` : '';
   const toggle = ['JB-H', 'SW1', 'EL/HL', 'LR-G', 'SW-L'].includes(tag) ? `<div class="sw1box"><span>SW1 wiring found:</span><button data-sw1="A" aria-pressed="${sw1Mode === 'A'}">A · one cable</button><button data-sw1="B" aria-pressed="${sw1Mode === 'B'}">B · two+ cables</button></div>` : '';
-  return toggle + vers + note + `<h3>Wiring</h3>${jobAll(tag)}<ol class="steps">${j.steps.map((x, n) => `<li>${jobChk(tag, n)}${x}</li>`).join('')}</ol>` +
+  return toggle + vers + note + `<h3>Wiring</h3>${jobAll(tag)}<ol class="steps">${j.steps.map((x, n) => `<li>${jobChk(tag, n)}${x}${jobPics(tag, n)}</li>`).join('')}</ol>` +
     `<h3>Before the work (as the house is now)</h3>${wiring(j.before)}<h3>After the work</h3>${wiring(j.after)}${legend}` + dgxHTML(tag, info);
 }
 
@@ -3890,7 +3914,7 @@ function partsUI(st) {   // a step with numbered parts: one line and one Check p
   const w = el('span', 'parts'); const why = n => { const y = PARTWHY[st.id + '.' + n]; if (!y) return ''; const q = el('button', 'qwhy', '?'); q.type = 'button'; q.title = y.title; q.setAttribute('aria-label', y.title); q.addEventListener('click', ev => { ev.stopPropagation(); ev.preventDefault(); whyCard(y); }); return q; };
   if (p.intro) w.append(linkify(p.intro), ' ', why(0));   // inline, so a closed card still shows its title and first line
   p.parts.forEach((t, i) => { const r = el('span', 'part'), x = el('span', 'ptx'); x.append(linkify(t)); r.append(x); r.append(why(i + 1));
-    r.append(subBtn('p.' + st.id + '.' + (i + 1))); w.append(r); });
+    r.append(subBtn('p.' + st.id + '.' + (i + 1)), picsBox('p.' + st.id + '.' + (i + 1), st.id)); w.append(r); });
   return w;
 }
 function checkUI(st, sid) {   // Plan mode: one small button. Work mode: a quiet green mark, only when it is checked
@@ -4495,8 +4519,9 @@ function focusLabels() {
 
 // ================= HANDOVER PACK: photos, notes, receipts, documents, PDF export =================
 function evFor(step) { return [...EV.values()].filter(e => e.step === step).sort((a, b) => String(a.at).localeCompare(String(b.at))); }
+const sheetMsg = t => evMsg(t);
 function evMsg(t) { for (const id of ['evMsg', 'packMsg']) { const e = document.getElementById(id); if (e) e.textContent = t || ''; } }
-function refreshEv() { clearTimeout(evTimer); evTimer = setTimeout(() => { softPM(); renderPack(); if (evOpen) renderEvPop(); try { dgxAll(true); } catch (e) {} }, 120); }
+function refreshEv() { clearTimeout(evTimer); evTimer = setTimeout(() => { softPM(); document.querySelectorAll('.ppics').forEach(paintPics); keepPics(); renderPack(); if (evOpen) renderEvPop(); try { dgxAll(true); } catch (e) {} }, 120); }
 const FRA = [
   ['KB-A1', 'Thumb-turn locks on the front door and garden exit', ['4.05']],
   ['KB-A2', 'Mains interlinked smoke, heat and CO alarms on a dedicated RCBO', ['2.06', '2.12', '2.14', '2.15', '6.03', '6.04', '6.05', '7.02', '7.10', '9.06']],
@@ -4515,6 +4540,32 @@ function fraStatus(steps) {
   const done = ids.filter(isDone); if (done.length === ids.length) { const last = done.map(s => tickAt[s]).filter(Boolean).sort().pop(); return ['Done' + (last ? ' ' + fmtT(last) : ''), 'ok']; }
   return [done.length + ' of ' + ids.length + ' steps done', done.length ? 'part' : 'todo'];
 }
+// ---- pictures of one substep (a numbered part of a step, or a wiring step of a card). They are normal evidence of the step, plus sub = the substep and h = fingerprint of its wording
+function subSpot(e) {   // the substep a picture shows under. If substeps were added or reordered since, it follows its wording; if the wording changed, it keeps its number
+  if (!e.sub) return ''; if (!e.h || textMark(e.sub) === e.h) return chkText(e.sub) ? e.sub : '';
+  const base = e.sub.replace(/\d+$/, ''); for (let n = 1; chkText(base + n); n++) if (textMark(base + n) === e.h) return base + n;
+  return chkText(e.sub) ? e.sub : '';
+}
+function picsOf(sub) { return [...EV.values()].filter(e => e.kind === 'img' && e.sub && subSpot(e) === sub).sort((a, b) => String(a.at).localeCompare(String(b.at))); }
+const subNo = e => { const s = subSpot(e); return s ? 'Part ' + /\d+$/.exec(s)[0] : ''; };
+const subText = e => String(chkText(subSpot(e)) || '').replace(/<[^>]+>/g, '').replace(/▸ Touches:[^▸]*$/, '').trim();
+function picsBox(sub, step) { const w = el('span', 'ppics'); w.dataset.sub = sub; w.dataset.step = step; paintPics(w); return w; }
+function paintPics(w) {   // clicks are caught on the document, so this also works on cards that are built as text
+  const L = picsOf(w.dataset.sub), n = +/\d+$/.exec(w.dataset.sub)[0], add = el('button', 'picadd', '📷 Add photo'), row = el('span', 'picrow'); w.textContent = '';
+  add.type = 'button'; add.setAttribute('aria-label', 'Add a photo to part ' + n); row.hidden = !L.length;
+  L.forEach((e, i) => { const b = el('button', 'pic'), im = el('img'); b.type = 'button'; b.dataset.i = i; b.title = 'Open photo'; im.alt = e.caption || 'Photo ' + (i + 1) + ' of part ' + n; im.src = blobUrl(e.asset); b.append(im); row.append(b); });
+  w.append(add, row);
+}
+let picFor = null; const picIn = el('input'); picIn.type = 'file'; picIn.id = 'picIn'; picIn.accept = 'image/*'; picIn.multiple = true; picIn.hidden = true; document.body.append(picIn);   // one box outside the list, so a refresh while the camera is open cannot lose the photo
+picIn.addEventListener('change', () => { const f = [...picIn.files]; picIn.value = ''; if (f.length && picFor) addFiles(f, picFor); });
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('.ppics button'); if (!b) return; ev.preventDefault(); ev.stopPropagation(); const w = b.closest('.ppics'), sub = w.dataset.sub;
+  if (b.classList.contains('pic')) return openLb(picsOf(sub), +b.dataset.i);
+  if (!assetsApi || !evdb) { snack('This browser cannot keep photos (private window?).'); return; }
+  picFor = { step: w.dataset.step, sub, h: textMark(sub) }; picIn.click();
+}, true);
+const keepPics = () => { if (window.__blobKeep) window.__blobKeep([...EV.values()].filter(e => e.kind === 'img' && e.sub).sort((a, b) => String(b.at).localeCompare(String(a.at))).map(e => e.asset)); };
+setInterval(() => { if (!document.hidden) keepPics(); }, 60000);
 // ---- uploads
 async function shrink(file) {   // phone photos -> at most 1600 px JPEG (keeps uploads and the PDF small)
   if (!/^image\//.test(file.type) || file.type === 'image/gif') return { blob: file, type: file.type };
@@ -4528,6 +4579,7 @@ async function shrink(file) {   // phone photos -> at most 1600 px JPEG (keeps u
   } catch (e) { return { blob: file, type: file.type }; }
 }
 async function addFiles(files, base) {
+  const evMsg = t => { sheetMsg(t); if (base.sub && t) snack(t); };   // a photo added in the list has no sheet open to show the message
   if (!assetsApi || !evdb) { evMsg('This browser cannot keep photos (private window?).'); return; }
   let n = 0;
   for (const f of files) {
@@ -4572,6 +4624,7 @@ function thumb(e, editable) {
     let armed = null; del.addEventListener('click', () => { if (!armed) { del.textContent = 'Remove?'; del.classList.add('armed'); armed = setTimeout(() => { armed = null; del.textContent = '×'; del.classList.remove('armed'); }, 3000); return; } clearTimeout(armed); removeEv(e.id); });
     fig.append(cap, del);
   } else if (e.caption) fig.append(el('figcaption', '', e.caption));
+  if (e.sub && subNo(e)) fig.append(el('span', 'evat', subNo(e)));
   if (e.at) fig.append(el('span', 'evat', fmtT(e.at)));
   return fig;
 }
@@ -4949,10 +5002,11 @@ function stepExtras(st, tx) {
   if (st.id === '2.09') { const dg = el('div', 'jbwrap'); dg.innerHTML = '<svg viewBox="0 0 420 260" class="jbdiag" role="img" aria-label="JB-0 wiring diagram" style="width:100%;max-width:520px;background:#fff;border-radius:8px;border:1px solid #ccd"><text x="210" y="16" text-anchor="middle" font-size="12" font-weight="700" fill="#222">JB-0: 4 cables, 4 five-way Wagos (221-415)</text><rect x="185" y="36" width="50" height="28" rx="4" fill="#f4f4f4" stroke="#555"/><text x="210" y="54" text-anchor="middle" font-size="12" font-weight="700" fill="#222">L</text><path d="M70 130 C 130 130, 140 50, 185 50" fill="none" stroke="#8a4b1f" stroke-width="2.4"/><path d="M235 50 C 280 50, 290 70, 345 70" fill="none" stroke="#8a4b1f" stroke-width="2.4"/><path d="M235 50 C 280 50, 290 130, 345 130" fill="none" stroke="#8a4b1f" stroke-width="2.4"/><path d="M235 50 C 280 50, 290 190, 345 190" fill="none" stroke="#8a4b1f" stroke-width="2.4"/><rect x="185" y="86" width="50" height="28" rx="4" fill="#f4f4f4" stroke="#555"/><text x="210" y="104" text-anchor="middle" font-size="12" font-weight="700" fill="#222">N</text><path d="M70 130 C 130 130, 140 100, 185 100" fill="none" stroke="#1b1b1b" stroke-width="2.4"/><path d="M160 100 L185 100" stroke="#2b6fd6" stroke-width="5" stroke-dasharray=""/><path d="M235 100 C 280 100, 290 70, 345 70" fill="none" stroke="#1b1b1b" stroke-width="2.4"/><path d="M235 100 L258 100" stroke="#2b6fd6" stroke-width="5" stroke-dasharray=""/><path d="M235 100 C 280 100, 290 130, 345 130" fill="none" stroke="#1b1b1b" stroke-width="2.4"/><path d="M235 100 L258 100" stroke="#2b6fd6" stroke-width="5" stroke-dasharray=""/><path d="M235 100 C 280 100, 290 190, 345 190" fill="none" stroke="#1b1b1b" stroke-width="2.4"/><path d="M235 100 L258 100" stroke="#2b6fd6" stroke-width="5" stroke-dasharray=""/><rect x="185" y="136" width="50" height="28" rx="4" fill="#f4f4f4" stroke="#555"/><text x="210" y="154" text-anchor="middle" font-size="12" font-weight="700" fill="#222">IC</text><path d="M70 130 C 130 130, 140 150, 185 150" fill="none" stroke="#8c8c8c" stroke-width="2.4"/><path d="M235 150 C 280 150, 290 70, 345 70" fill="none" stroke="#8c8c8c" stroke-width="2.4"/><path d="M235 150 C 280 150, 290 130, 345 130" fill="none" stroke="#8c8c8c" stroke-width="2.4"/><path d="M235 150 C 280 150, 290 190, 345 190" fill="none" stroke="#8c8c8c" stroke-width="2.4"/><rect x="185" y="186" width="50" height="28" rx="4" fill="#f4f4f4" stroke="#555"/><text x="210" y="204" text-anchor="middle" font-size="12" font-weight="700" fill="#222">E</text><path d="M70 130 C 130 130, 140 200, 185 200" fill="none" stroke="#1f9a3a" stroke-width="2.4"/><path d="M160 200 L185 200" stroke="#e8c51a" stroke-width="5" stroke-dasharray="4 3"/><path d="M235 200 C 280 200, 290 70, 345 70" fill="none" stroke="#1f9a3a" stroke-width="2.4"/><path d="M235 200 L258 200" stroke="#e8c51a" stroke-width="5" stroke-dasharray="4 3"/><path d="M235 200 C 280 200, 290 130, 345 130" fill="none" stroke="#1f9a3a" stroke-width="2.4"/><path d="M235 200 L258 200" stroke="#e8c51a" stroke-width="5" stroke-dasharray="4 3"/><path d="M235 200 C 280 200, 290 190, 345 190" fill="none" stroke="#1f9a3a" stroke-width="2.4"/><path d="M235 200 L258 200" stroke="#e8c51a" stroke-width="5" stroke-dasharray="4 3"/><rect x="8" y="116" width="62" height="28" rx="5" fill="#fff4d6" stroke="#b58a00"/><text x="39" y="129" text-anchor="middle" font-size="12" font-weight="700" fill="#222">C2</text><text x="39" y="140" text-anchor="middle" font-size="8" fill="#444">in, from A4 / CU</text><rect x="345" y="56" width="68" height="28" rx="5" fill="#e6f0ff" stroke="#3b6fc4"/><text x="379" y="69" text-anchor="middle" font-size="12" font-weight="700" fill="#222">C3</text><text x="379" y="80" text-anchor="middle" font-size="8" fill="#444">to A3</text><rect x="345" y="116" width="68" height="28" rx="5" fill="#e6f0ff" stroke="#3b6fc4"/><text x="379" y="129" text-anchor="middle" font-size="12" font-weight="700" fill="#222">C6</text><text x="379" y="140" text-anchor="middle" font-size="8" fill="#444">to A5</text><rect x="345" y="176" width="68" height="28" rx="5" fill="#e6f0ff" stroke="#3b6fc4"/><text x="379" y="189" text-anchor="middle" font-size="12" font-weight="700" fill="#222">C10</text><text x="379" y="200" text-anchor="middle" font-size="8" fill="#444">to A10</text><text x="210" y="248" text-anchor="middle" font-size="9" fill="#333">Each Wago takes the SAME colour from all 4 cables: L browns, N blacks, IC greys, E earths</text></svg><ul class="pmnote" style="margin:6px 0 0 18px"><li><b style="color:#8a4b1f">L</b> = the 4 browns (permanent live)</li><li><b style="color:#1b1b1b">N</b> = the 4 blacks, each sleeved blue (neutral)</li><li><b style="color:#666">IC</b> = the 4 greys (interconnect: makes every alarm sound together)</li><li><b style="color:#1f9a3a">E</b> = the 4 bare earths, each sleeved green/yellow</li></ul>'; if (matchMedia('(max-width: 899px)').matches && JOBS['JB-0']) dg.querySelector('svg').outerHTML = wiring(JOBS['JB-0'].after); tx.append(dg); }
   if (v) { const ok = mine.length > 0; const n = el('span', 'evneed' + (ok ? ' ok' : '')); n.append(el('b', '', ok ? '✓ Evidence photo on file' : '📷 Evidence needed'), ' for the ' + whoFor(v) + ': ' + v.ph + (v.r ? '. Note down: ' + v.r : '')); tx.append(n); }
   const look = lookFirst(st);
-  if (!mine.length && !look.length) return;
+  const loose = mine.filter(e => !subSpot(e));   // the others already show under their substep
+  if (!loose.length && !look.length) return;
   const strip = el('span', 'evstrip');
-  mine.slice(0, 6).forEach((e, i) => { const b = el('button'); b.type = 'button'; b.title = 'Open photo'; const im = el('img'); im.alt = e.caption || 'photo'; im.loading = 'lazy'; im.src = blobUrl(e.asset); b.append(im); b.addEventListener('click', ev => { ev.stopPropagation(); openLb(mine, i); }); strip.append(b); });
-  if (mine.length > 6) { const b = el('button', 'chip', '+' + (mine.length - 6)); b.type = 'button'; b.addEventListener('click', ev => { ev.stopPropagation(); openLb(mine, 6); }); strip.append(b); }
+  loose.slice(0, 6).forEach((e, i) => { const b = el('button'); b.type = 'button'; b.title = 'Open photo'; const im = el('img'); im.alt = e.caption || 'photo'; im.loading = 'lazy'; im.src = blobUrl(e.asset); b.append(im); b.addEventListener('click', ev => { ev.stopPropagation(); openLb(loose, i); }); strip.append(b); });
+  if (loose.length > 6) { const b = el('button', 'chip', '+' + (loose.length - 6)); b.type = 'button'; b.addEventListener('click', ev => { ev.stopPropagation(); openLb(loose, 6); }); strip.append(b); }
   look.forEach(x => { const b = el('button', 'chip', '👀 ' + x + ' photos (' + imgsOf(x).length + ')'); b.type = 'button'; b.title = 'Look at these first: ' + STEP[x].t; b.addEventListener('click', ev => { ev.stopPropagation(); openLb(imgsOf(x), 0); }); strip.append(b); });
   tx.append(strip);
 }
@@ -4971,7 +5025,7 @@ async function showLb() {
   disarmLbDel(); document.getElementById('lbDel').hidden = !(assetsApi && EV.has(e.id));
   img.src = blobUrl(e.asset); img.alt = e.caption || 'photo'; img.dataset.tok = tok;
   document.getElementById('lbCap').textContent = (LB.i + 1) + ' of ' + LB.list.length + (e.caption ? ' · ' + e.caption : '') + ' · ' + fmtT(e.at);
-  document.getElementById('lbStep').textContent = st ? 'Step ' + e.step + ': ' + st.t : '';
+  document.getElementById('lbStep').textContent = subText(e) ? (st ? 'Step ' + e.step : e.step.replace(/^el:/, '') + ' wiring') + ', part ' + subText(e) : st ? 'Step ' + e.step + ': ' + st.t : '';
   document.getElementById('lbPrev').hidden = LB.i === 0; document.getElementById('lbNext').hidden = LB.i === LB.list.length - 1;
   try { const b = await blobBytes(e.asset); if (img.dataset.tok !== tok) return; if (lbUrl) URL.revokeObjectURL(lbUrl); lbUrl = URL.createObjectURL(new Blob([b], { type: 'image/jpeg' })); img.src = lbUrl; } catch (err) {}
 }
@@ -5029,7 +5083,7 @@ async function buildPdf(aud = 'full') {
       const rh = Math.max(20, ...dims.filter(Boolean).map(d => d[1])) + 22; need(rh);
       row.forEach((im, k) => { const e = imgs[i + k], x = M + k * (colW + 12);
         if (im) page.drawImage(im, { x, y: y - dims[k][1], width: dims[k][0], height: dims[k][1] }); else page.drawText('(photo could not be loaded)', { x, y: y - 10, size: 8, font: f, color: grey });
-        const cap = pclean((e.caption ? e.caption + ' · ' : '') + fmtT(e.at)); page.drawText(cap.slice(0, 80), { x, y: y - (dims[k] ? dims[k][1] : 12) - 11, size: 7.5, font: f, color: grey }); });
+        const cap = pclean((e.sub && subNo(e) ? subNo(e) + ' · ' : '') + (e.caption ? e.caption + ' · ' : '') + fmtT(e.at)); page.drawText(cap.slice(0, 80), { x, y: y - (dims[k] ? dims[k][1] : 12) - 11, size: 7.5, font: f, color: grey }); });
       y -= rh;
     }
     for (const e of list.filter(e => e.kind === 'pdf')) text('PDF attached at the end: ' + (e.title || e.shop || e.name || 'document') + (e.caption ? ' - ' + e.caption : ''), { size: 8.5, color: grey, indent: 6 });
@@ -5662,7 +5716,10 @@ window.__focusStep = id => { const st = STEP[id], out = []; if (!st) return out;
   return out; };
 window.__clearFocus = () => { const wasF = FOCUS_SID; FOCUS_SID = null; PICK = null; if (wasF && buildDay >= 3) { try { buildShell(); } catch (e) {} } try { window.__matFocus([], ''); } catch (e) {} applyVisibility(); };
 window.__clearSel3d = () => { tour.forEach(o => o.element.classList.remove('on')); cur = -1; clearSel(); };
-window.__stepText = id => STEP[id] ? stepText(STEP[id]) : '';
+window.__stepInto = (id, box) => {   // the wording of a step in the Plan panel: each numbered part on its own, with its pictures
+  const st = STEP[id], p = st && stepParts(stepText(st)); box.textContent = p ? p.intro : st ? stepText(st) : '';
+  if (p) p.parts.forEach((t, i) => { const r = el('span', 'part'); r.append(el('span', 'ptx', t), picsBox('p.' + id + '.' + (i + 1), id)); box.append(r); });
+};
 // off-site markers (orders, calls, paperwork: the strip outside the house) are not part of the building: show them but never move the 3D view
 window.__showEl = (it, fly) => { const i = tour.indexOf(it.lab), offSite = (it.kind === 'mark' || it.kind === 'markcap') && it.floors === null; if (i >= 0) go(i, fly !== false && !offSite); else show(it.lab.userData.info); };
 // ---------- PLANNING MODE: preview only. Own state, no ticks, no Drive, no localStorage, no spreadsheet.
