@@ -784,7 +784,10 @@ body.planning .topbar * { color: #fff !important; }
 #pList .pck { width: 28px; height: 28px; border: 2px dashed #7c3aed; border-radius: 6px; background: transparent; color: #7c3aed; font-weight: 700; cursor: pointer; padding: 0; }
 #pList .sid { font-size: .72rem; color: var(--muted); display: block; }
 .dgx{margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}.dgx h3{margin:0 0 8px}.dgxai{margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:12px}.askai[hidden]{display:none!important}.askbot{border:0;background:none;padding:0 6px;margin:-6px 0;font-size:1.25rem;line-height:1;cursor:pointer}#pmSteps>li.later .askbot{display:none}body.mode-plan #pmSteps>li.later .askbot{display:inline-block}.dgxsel{box-sizing:border-box;width:100%;max-width:100%;font:inherit;font-size:.88rem;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--fg);margin:6px 0}.dgxta{width:100%;box-sizing:border-box;font:.78rem/1.4 ui-monospace,monospace;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:6px}.dgxph .evgrid{margin:6px 0 10px}
-a.xl{display:inline-flex;vertical-align:middle;color:var(--accent);margin-left:4px;text-decoration:none}a.xl:hover{opacity:.75}.xlico{display:block}
+a.xl{display:flex;align-items:center;gap:6px;width:fit-content;min-height:36px;margin:6px 0 4px;padding:0 12px;border:1.5px solid var(--accent);border-radius:10px;color:var(--accent);font:700 .85rem var(--font-body);text-decoration:none}a.xl:hover{opacity:.75}
+.nb.nolink{display:block;margin:4px 0;color:var(--muted)}.olist .nb.got{display:block;margin:0 0 2px;color:#0a7d4f;font-weight:700}
+html body #pmSteps .olist li.shoph{flex-wrap:wrap!important;align-items:baseline;gap:2px 10px;padding:14px 0 6px;font-size:.95rem}.olist li.shoph b{font-size:1.05rem}.olist li.shoph small{flex:1 0 100%;color:var(--muted);font-size:.8rem}
+.xlico{display:block}
 button.mitem{all:unset;cursor:pointer;color:inherit;text-decoration:underline dotted;text-underline-offset:3px}html body #pmSteps .olist li .it{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}html body #pmSteps .olist li button.mitem{display:inline;width:auto;min-width:0;height:auto;padding:0;border:0;background:none;text-align:left;font:inherit}button.mitem:hover,button.mitem:focus-visible{color:var(--accent)}
 .olist .nb.use,td .nb.use{color:var(--muted);font-size:.7rem;margin-left:6px}
 .jbwrap{display:block;margin:8px 0}
@@ -4278,17 +4281,21 @@ function renderPM() {
       if (!omats.length && !(window.__penOn && window.__editMatAdd && mode === 'order')) continue;
       const pre = mode === 'order' ? 'o.' : '', key2 = st.id + mode;
       const det = el('details', 'olist'); const live = omats.filter(m => !isDone('x.' + m.id)), got = live.filter(m => isDone(pre + m.id));
-      det.open = !!openOrders[key2]; det.addEventListener('toggle', () => { openOrders[key2] = det.open; });
-      const lab = mode === 'order' ? 'Items to order' : 'Items to check off';
-      det.append(el('summary', '', (omats.length ? `${lab}: ${got.length}/${live.length} ${mode === 'order' ? 'in the order' : 'here'}` : 'Items to order: none yet') + (omats.length > live.length ? ` · ${omats.length - live.length} removed` : '')));
-      if (window.__editMode && live.length) det.querySelector('summary').textContent = `${mode === 'order' ? 'Items to order' : 'Items to check off'}: ${live.filter(m => isChecked(m.id)).length} of ${live.length} checked`;
+      det.open = openOrders[key2] === undefined ? mode === 'order' : openOrders[key2]; det.addEventListener('toggle', () => { openOrders[key2] = det.open; });   // what to buy shows without a tap
+      const lab = mode === 'order' ? 'To buy' : 'When they arrive', things = n => n + (n === 1 ? ' thing' : ' things');
+      det.append(el('summary', '', (!omats.length ? 'To buy: nothing yet' : `${lab}: ${things(live.length)}, ${got.length} ${mode === 'order' ? 'ordered' : 'here'}`) + (window.__editMode && live.length ? ` · ${live.filter(m => isChecked(m.id)).length} checked` : '') + (omats.length > live.length ? ` · ${omats.length - live.length} removed` : '')));
       const ol = el('ul');
       if (live.length > 1) { const r = el('li', 'allrow'); r.append(allBtn(live.map(m => m.id))); r.hidden = !window.__editMode; ol.append(r); }
-      for (const m of omats) {
+      const byShop = new Map(); omats.forEach(m => byShop.set(m.shop, [...(byShop.get(m.shop) || []), m]));   // one block per shop, so each order is easy to see
+      let shopNow = null;
+      for (const m of [...byShop.values()].flat()) {
+        if (m.shop !== shopNow) { shopNow = m.shop; const all = byShop.get(m.shop), mine = all.filter(x => !isDone('x.' + x.id)), whens = [...new Set(all.map(x => x.when).filter(Boolean))];
+          const h = el('li', 'shoph'); h.append(el('b', '', m.shop || 'Other')); h.append(el('span', '', things(mine.length) + (totalOf(mine) ? ' · ' + gbp(totalOf(mine)) : ''))); if (mode === 'order' && whens.length === 1) h.append(el('small', '', whens[0])); ol.append(h); }
         const gone = isDone('x.' + m.id), li2 = el('li', gone ? 'gone' : (isDone(pre + m.id) ? 'ok' : '')); li2.dataset.mid = m.id;
         const cb = el('input'); cb.type = 'checkbox'; cb.checked = isDone(pre + m.id); cb.disabled = gone; cb.setAttribute('aria-label', (mode === 'order' ? 'In the order: ' : 'Here: ') + m.item);
         cb.addEventListener('change', () => setTick(pre + m.id, cb.checked));
         const it = matItemEl(m, 'it');
+        if (mode === 'order' && !gone && isDone(pre + m.id)) it.prepend(el('span', 'nb got', '✓ Ordered'));
         if (m.extra && mode === 'order') it.append(el('span', 'nb', 'not in a basket yet'));
         const qs = el('span', 'q', '×' + m.qty); const ps = priceSpan(m); if (ps) { qs.append(' · ', ps); } li2.append(cb, it, qs); if (!gone) li2.append(subBtn(m.id)); try { const mm = matMeasText(m); if (mm) it.append(el('span', 'nb meas', mm)); } catch (e) {}
         if (mode === 'order') { const xb = el('button', '', gone ? '↺' : '✕'); xb.type = 'button'; xb.title = gone ? 'Put it back on the list' : 'Not needed: remove from this order';
@@ -4346,7 +4353,8 @@ function matItemEl(m, cls) {
   else w.append(m.item);
   if (m.note && !(/^m\.HW/.test(m.id) && mval('price.' + m.id) != null)) w.append(el('span', 'nb note', m.note));
   if (m.temp) w.classList.add('tempmat');
-  if (m.url && /^https:\/\//.test(m.url)) { const a = el('a', 'xl'); a.href = m.url; a.target = '_blank'; a.rel = 'noopener'; a.title = 'Open the shop page'; a.setAttribute('aria-label', 'Open the shop page for ' + m.item); a.innerHTML = '<svg class="xlico" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'; a.addEventListener('click', ev => ev.stopPropagation()); w.append(' ', a); }
+  if (m.url && /^https:\/\//.test(m.url)) { const a = el('a', 'xl'); a.href = m.url; a.target = '_blank'; a.rel = 'noopener'; a.title = 'Open the shop page'; a.setAttribute('aria-label', 'Open the shop page for ' + m.item); a.innerHTML = '<span></span><svg class="xlico" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'; a.firstChild.textContent = 'Open at ' + (m.shop || 'the shop'); a.addEventListener('click', ev => ev.stopPropagation()); w.append(a); }
+  else w.append(el('span', 'nb nolink', 'No link: buy at ' + (m.shop || 'the shop')));
   if (uses.length) { const sp = el('span', 'nb use', 'used at step' + (uses.length > 1 ? 's ' : ' ')); uses.forEach((u, k) => { if (k) sp.append(' · '); const a = el('a', '', u); a.href = '#'; a.title = 'Go to step ' + u + (m.useFor && m.useFor[k] ? ' (' + m.useFor[k] + ')' : ''); a.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); goStep(u); }); sp.append(a); if (m.useFor && m.useFor[k]) sp.append(' ' + m.useFor[k]); }); w.append(sp); }
   return w;
 }
