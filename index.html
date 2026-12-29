@@ -1356,7 +1356,7 @@ function planOpen(id) {
   exId.innerHTML = '<b>Step ' + id + '</b>' + (li.querySelector('.crit') ? ' <span style="color:var(--crit);font:700 .75rem var(--font-body)">Critical</span>' : '');
   const nm = li.querySelector('.sname');   // same title as work mode
   if (nm) { const s = mk('span', 'exname'); s.textContent = nm.textContent; exId.querySelector('b').after(s); }
-  exTx.textContent = window.__stepText ? window.__stepText(id) : '';
+  if (window.__stepInto) window.__stepInto(id, exTx); else exTx.textContent = '';
   explain.classList.remove('peek'); explain.classList.add('open'); document.body.classList.add('exopen'); explain.scrollTop = 0;
   $('button', chips).click(); menuTop();
 }
@@ -5715,7 +5715,10 @@ window.__focusStep = id => { const st = STEP[id], out = []; if (!st) return out;
   return out; };
 window.__clearFocus = () => { const wasF = FOCUS_SID; FOCUS_SID = null; PICK = null; if (wasF && buildDay >= 3) { try { buildShell(); } catch (e) {} } try { window.__matFocus([], ''); } catch (e) {} applyVisibility(); };
 window.__clearSel3d = () => { tour.forEach(o => o.element.classList.remove('on')); cur = -1; clearSel(); };
-window.__stepText = id => STEP[id] ? stepText(STEP[id]) : '';
+window.__stepInto = (id, box) => {   // the wording of a step in the Plan panel: each numbered part on its own, with its pictures
+  const st = STEP[id], p = st && stepParts(stepText(st)); box.textContent = p ? p.intro : st ? stepText(st) : '';
+  if (p) p.parts.forEach((t, i) => { const r = el('span', 'part'); r.append(el('span', 'ptx', t), picsBox('p.' + id + '.' + (i + 1), id)); box.append(r); });
+};
 // off-site markers (orders, calls, paperwork: the strip outside the house) are not part of the building: show them but never move the 3D view
 window.__showEl = (it, fly) => { const i = tour.indexOf(it.lab), offSite = (it.kind === 'mark' || it.kind === 'markcap') && it.floors === null; if (i >= 0) go(i, fly !== false && !offSite); else show(it.lab.userData.info); };
 // ---------- PLANNING MODE: preview only. Own state, no ticks, no Drive, no localStorage, no spreadsheet.
