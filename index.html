@@ -3718,6 +3718,13 @@ new MutationObserver(paintSubs).observe(document.body, { attributes: true, attri
 const textMark = id => { const t = String(chkText(id) || '').replace(/\s+/g, ' ').trim(); let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
 const isChecked = id => !!(CHK[id] && CHK[id].ok);
 const checkOld = id => isChecked(id) && !!CHK[id].h && CHK[id].h !== textMark(id);   // still checked, but the wording is different now
+// what is still unchecked besides the steps themselves, by kind, so the count never looks wrong
+function leftLine(subs) {
+  const left = subs.filter(id => !isChecked(id)), n = re => left.filter(id => re.test(id)).length, say = (c, one, many) => c ? [c + ' ' + (c === 1 ? one : many)] : [];
+  const w = n(/^j\./), p = n(/^p\./), m = left.filter(id => matOf(id)).length, t = left.length - w - p - m;
+  const a = [...say(p, 'numbered part', 'numbered parts'), ...say(m, 'shopping item', 'shopping items'), ...say(t, 'tool', 'tools'), ...say(w, 'wiring step in the diagrams', 'wiring steps in the diagrams')];
+  return a.length ? '. Still to check: ' + (a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' : '') + a[a.length - 1] : '';
+}
 const checkedIn = d => (DAYSTEPS[d] || { steps: [] }).steps.filter(st => isChecked(st.id)).length;
 function saveChecks() { try { localStorage.setItem(LSC, JSON.stringify(CHK)); } catch (e) {} }
 function setChecks(ids, on, marks) {
@@ -4165,7 +4172,7 @@ function renderPM() {
       if (window.__penOn && window.__editMatAdd) window.__editMatAdd(ol, st.id, mode, omats);
       det.append(ol); tx.append(det);
     }
-    if (window.__editMode) { const w = wiringIds(st); if (w.length) tx.append(el('span', 'need soft wcount', `Wiring steps in the diagram: ${w.filter(isChecked).length} of ${w.length} checked. Tap the card to open them.`)); }
+    if (window.__editMode) { const w = wiringIds(st); if (w.length) { tx.append(el('span', 'need soft wcount', `Wiring steps in the diagram: ${w.filter(isChecked).length} of ${w.length} checked. Tap the card to open them.`)); if (w.length > 1) tx.append(allBtn(w)); } }
     if (typeof stepExtras === 'function') stepExtras(st, tx); try { stepNotesUI(st, tx); askAiUI(st, tx, sid); } catch (e) { console.error(e); }
     { let shop = PLAN.mats.some(m => m.order === st.id || m.recv === st.id); try { if (!shop && MARKS[st.id] && MARKS[st.id][0] === 'cart') shop = true; } catch (e) {} if (shop) li.classList.add('shop'); }
     li.append(sid, tx, eb); ul.append(li);
@@ -4173,6 +4180,7 @@ function renderPM() {
   }
   if (window.__penOn && window.__editFoot) window.__editFoot(ul, d);
   const tl = document.getElementById('pmTools'); tl.textContent = '';
+  if (window.__editMode && !window.__penOn && (day.tools || []).length > 1) { const r = el('li', 'allrow'); r.append(allBtn(day.tools.map(t => t.id))); tl.append(r); }
   for (const t of day.tools) {
     const [li] = ckItem(t.id, t.t, 'tools'); const tx = el('span', 'tx', window.__penOn && window.__editToolText ? '' : t.t); if (window.__penOn && window.__editToolText) tx.append(window.__editToolText(t));
     if (t.for && t.for.length) { const n = el('span', 'need soft forsteps', 'for '); t.for.forEach((x, i) => { const bt = el('button', isDone(x) ? 'okstep' : '', x); bt.title = STEP[x] ? STEP[x].t : ''; bt.addEventListener('click', () => jump(x)); n.append(i ? ', ' : '', bt); }); tx.append(n); }
@@ -4187,7 +4195,7 @@ function renderPM() {
   if (!pc) { pc = el('div'); pc.id = 'planChk'; ul.before(pc); }
   pc.textContent = '';
   if (window.__editMode) {
-    const subs = daySubs(d), ns = subs.filter(isChecked).length, full = nc === total && ns === subs.length, line = `${nc} of ${total} steps` + (subs.length ? ` and ${ns} of ${subs.length} substeps` : '') + ' checked';
+    const subs = daySubs(d), ns = subs.filter(isChecked).length, full = nc === total && ns === subs.length, line = full && total ? `All ${total} steps` + (subs.length ? ` and ${ns} substeps` : '') + ' checked' : `${nc} of ${total} steps checked` + leftLine(subs);
     stat.append(line + '. ');
     if (total) { const b = el('button', 'chk' + (full ? ' on' : ''), full ? '✓ Day checked' : 'Check whole day'); b.type = 'button'; b.id = 'chkDay'; b.title = 'Every step, shopping item, tool and wiring step of this day'; b.setAttribute('aria-pressed', String(full));
       b.addEventListener('click', () => toggleAll([...day.steps.map(x => x.id), ...subs], 'steps and substeps')); pc.append(el('span', '', line), b); }
@@ -6062,7 +6070,7 @@ if (document.readyState === 'complete') go(); else addEventListener('load', go);
 .ck2{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end;vertical-align:middle;max-width:100%}
 .mode-plan .sid .ck2{margin-left:auto;order:9}.sid .ck2 button.chk{margin:0}
 .part>.ck2 button.chk{margin:0}#matT .ck2{margin:6px 0 2px 8px}#matT .ck2 button.chk{margin:0}
-#pmTools .tx>.ck2{float:right;margin:0 0 4px 10px}#pmTools .tx>.ck2 button.chk{float:none;margin:0}
+html body #pmSteps .wcount+button.suball{display:block;margin:6px 0 8px}#pmTools .tx>.ck2{float:right;margin:0 0 4px 10px}#pmTools .tx>.ck2 button.chk{float:none;margin:0}
 ol.steps li>.ck2{float:right;margin:0 0 6px 10px}ol.steps li>.ck2 button.chk{float:none;margin:0}
 html body button.chk.rs.lit,html body #pmSteps .olist li button.chk.rs.lit{background:#ea580c!important;border-color:#ea580c!important;color:#fff!important}
 /* the row being researched lights up orange */
